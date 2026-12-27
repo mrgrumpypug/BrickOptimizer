@@ -1,0 +1,26 @@
+node_modules/
+dist/
+output/
+coverage/
+test-results/
+playwright-report/
+.playwright-cli/
+*.tsbuildinfo
+*.log
+.env
+.env.*
+!.env.example
+*.pem
+*.pfx
+*.key
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+# Keep private models, booklets, exports, quotes and credentials local.
+private/
+imports/
+*.io
+*.pdf
+*.local.*
+*.brick.json

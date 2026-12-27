@@ -1,0 +1,73 @@
+BrickOptimizer Source-Available License, version 1.0
+
+Copyright (c) 2026 mrgrumpypug (https://github.com/mrgrumpypug)
+
+1. Scope
+
+"Work" means the original BrickOptimizer software, documentation, examples
+and assets made available under this license, including those portions
+incorporated into a modified work. "Owner" means the copyright holder above.
+Separately licensed materials remain under their own terms. This license
+grants no trademark rights or rights to third-party data or models. You
+retain your rights in your own inputs. An output that contains no protected
+portion of the Work is outside this license, but commercial use of the Work
+to make that output is covered by section 3.
+
+2. Noncommercial permission
+
+Subject to all the conditions below, the Owner grants you a worldwide,
+nonexclusive, royalty-free license to use, study, copy, modify, merge,
+publish and distribute the Work for noncommercial purposes. You must retain
+this copyright notice and the full license in copies or substantial portions
+of the Work, identify changes in modified versions and pass the Work on
+under these terms. Recipients receive permission directly from the Owner.
+You may not grant rights to the Work beyond those you received.
+
+3. Commercial use requires a signed revenue-sharing agreement
+
+No commercial use is granted here. Before any commercial use, you must
+obtain a separate written agreement signed by you and the Owner that
+provides the Owner a share of revenue. The parties must negotiate the
+rate and specify the covered revenue, permitted uses, reporting, payment
+and duration in that agreement. There is no default rate. An inquiry,
+offer of payment, donation or lack of a reply does not grant permission.
+
+Commercial use means using or exploiting the Work or a modification for
+monetary compensation, revenue or commercial advantage, directly or
+indirectly. Examples include selling copies, offering a paid or ad-funded
+service, embedding the Work in a commercial product, using it in paid
+consulting or using it to operate a business. Personal hobby use, including
+finding savings for your own collection, is noncommercial.
+
+4. Anthropic and automated retrieval
+
+No permission is granted to Anthropic, PBC, an entity it controls, or
+anyone acting on behalf of either. You may not use, direct, authorize or
+enable Anthropic or any of its products or services (including Claude,
+Claude Code, agents, crawlers, integrations and APIs) to automatically
+access, fetch, clone, scrape, index, ingest or otherwise collect the Work
+from its GitHub repository, releases, forks or mirrors. This condition
+applies even when a tool acts on a user's behalf or through a proxy,
+regardless of purpose, including training, evaluation and inference. It
+also applies to a commercial license unless expressly superseded in a
+separate signed agreement. Unrelated use of those products is outside
+this restriction.
+
+5. Reserved rights and termination
+
+All rights not expressly granted are reserved. These permissions terminate
+automatically upon breach. You must then cease using and distributing the
+Work under this license. Nothing here restricts rights you have independently
+under applicable law, separate licenses or a hosting platform's own terms.
+
+6. Warranty and liability
+
+The Work is provided as is, without any express or implied warranties,
+including warranties of merchantability, fitness for a particular purpose
+and noninfringement. To the fullest extent permitted by law, the Owner
+and contributors have no liability for claims, damages or other losses
+arising from the Work or its use, whether in contract, tort or otherwise.
+
+Commercial inquiries may be initiated through the repository owner at
+https://github.com/mrgrumpypug/BrickOptimizer. Do not post confidential
+terms or personal information in public issues.
