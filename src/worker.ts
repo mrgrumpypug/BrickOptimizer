@@ -1,5 +1,6 @@
 import init from 'highs'
 import { compare } from './core/plan.ts'
+import type { RouteCache } from './core/plan.ts'
 import type { Project } from './core/project.ts'
 
 async function start(encoded: string) {
@@ -20,13 +21,14 @@ async function start(encoded: string) {
   return init(options)
 }
 
+const cache: RouteCache = { plans: new Map() }
 let runtime: ReturnType<typeof start> | undefined
 self.onmessage = async (e: MessageEvent<{ id: number; project: Project; engine?: string }>) => {
   const { id, project, engine } = e.data
   try {
     if (engine) runtime = start(engine)
     if (!runtime) throw new Error('Missing local solver.')
-    const result = compare(await runtime, project)
+    const result = compare(await runtime, project, cache)
     self.postMessage({ id, result })
   } catch (error) {
     self.postMessage({

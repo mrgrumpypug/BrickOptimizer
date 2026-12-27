@@ -196,6 +196,12 @@ export function ImportDialog({ kind, c, offer }: { kind: Entry; c: Controls; off
   const [seller, setSeller] = useState(offer?.seller || '')
   const [channel, setChannel] = useState(offer?.channel || 'Local')
   const [shipping, setShipping] = useState(offer ? decimal(offer.shipping) : '0.00')
+  const [minimum, setMinimum] = useState(offer?.minimum ? decimal(offer.minimum) : '')
+  const [threshold, setThreshold] = useState(offer?.threshold ? decimal(offer.threshold) : '')
+  const [reduced, setReduced] = useState(
+    offer?.reducedShipping ? decimal(offer.reducedShipping) : '',
+  )
+  const [condition, setCondition] = useState<Offer['condition']>(offer?.condition)
   const [replace, setReplace] = useState(() => unchangedExample(p, prices ? 'offers' : 'owned'))
   const [retain, setRetain] = useState(!c.isDemo)
   const [multiple, setMultiple] = useState('1')
@@ -213,7 +219,12 @@ export function ImportDialog({ kind, c, offer }: { kind: Entry; c: Controls; off
       )
     : undefined
   useEffect(() => {
-    if (originalSeller) setShipping(decimal(originalSeller.shipping))
+    if (originalSeller) {
+      setShipping(decimal(originalSeller.shipping))
+      setMinimum(originalSeller.minimum ? decimal(originalSeller.minimum) : '')
+      setThreshold(originalSeller.threshold ? decimal(originalSeller.threshold) : '')
+      setReduced(originalSeller.reducedShipping ? decimal(originalSeller.reducedShipping) : '')
+    }
   }, [originalSeller])
   useEffect(() => {
     let live = true
@@ -321,13 +332,27 @@ export function ImportDialog({ kind, c, offer }: { kind: Entry; c: Controls; off
           stock: numberField(stock, 'stock'),
           price: money(price),
           shipping: money(shipping),
+          condition,
+          minimum: money(minimum || '0') || undefined,
+          threshold: money(threshold || '0') || undefined,
+          reducedShipping: reduced ? money(reduced) : undefined,
+          url:
+            offer && offer.seller === seller && offer.setNumber === setNumber
+              ? offer.url
+              : undefined,
           items: loose ? [{ part, color, qty: 1 }] : stripped(bill!.rows),
         }
         const offers = p.offers.map((o) =>
           o.id === offer?.id
             ? line
             : sellerKey(o) === sellerKey(line)
-              ? { ...o, shipping: line.shipping }
+              ? {
+                  ...o,
+                  shipping: line.shipping,
+                  minimum: line.minimum,
+                  threshold: line.threshold,
+                  reducedShipping: line.reducedShipping,
+                }
               : o,
         )
         if (!offer) offers.push(line)
@@ -594,6 +619,46 @@ export function ImportDialog({ kind, c, offer }: { kind: Entry; c: Controls; off
                   onInput={(e) => setShipping(e.currentTarget.value)}
                 />
               </label>
+              <label>
+                Condition
+                <select
+                  value={condition || ''}
+                  onChange={(e) =>
+                    setCondition((e.currentTarget.value || undefined) as Offer['condition'])
+                  }
+                >
+                  <option value="">Unspecified</option>
+                  <option value="new">New</option>
+                  <option value="used">Used</option>
+                </select>
+              </label>
+              <label>
+                Minimum order ({p.currency})
+                <input
+                  inputMode="decimal"
+                  value={minimum}
+                  onInput={(e) => setMinimum(e.currentTarget.value)}
+                  placeholder="None"
+                />
+              </label>
+              <label>
+                Discount threshold
+                <input
+                  inputMode="decimal"
+                  value={threshold}
+                  onInput={(e) => setThreshold(e.currentTarget.value)}
+                  placeholder="No threshold"
+                />
+              </label>
+              <label>
+                Discounted fee ({p.currency})
+                <input
+                  inputMode="decimal"
+                  value={reduced}
+                  onInput={(e) => setReduced(e.currentTarget.value)}
+                  placeholder="0.00"
+                />
+              </label>
             </div>
             <datalist id="channels">
               {[...new Set(p.offers.map((x) => x.channel))].map((x) => (
@@ -608,8 +673,8 @@ export function ImportDialog({ kind, c, offer }: { kind: Entry; c: Controls; off
               )}
             </datalist>
             <p class="hint">
-              One shipping fee per seller and channel. Changing it updates all offers from that
-              shop.
+              Shipping terms apply once per seller and channel. Set a threshold with a zero
+              discounted fee for free delivery. Changes apply to the entire shop.
             </p>
           </>
         )}

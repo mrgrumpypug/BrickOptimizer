@@ -1,0 +1,573 @@
+.theme-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 20px 0;
+}
+.theme-options button {
+  position: relative;
+  gap: 10px;
+  flex-direction: column;
+  min-height: 94px;
+}
+.theme-options button svg:first-child {
+  width: 24px;
+  height: 24px;
+}
+.theme-options button svg + svg {
+  position: absolute;
+  top: 8px;
+  right: 9px;
+}
+.theme-options button[aria-pressed='true'],
+.routes button[aria-pressed='true'] {
+  background: var(--tint);
+  color: var(--ember);
+  border-color: var(--orange);
+}
+.find-wrap {
+  margin: 0 0 20px;
+}
+.snapshot-note {
+  color: var(--sub);
+  margin-bottom: 15px;
+  font-size: 13px;
+}
+.find-set {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 10px 12px 10px 22px;
+  border-radius: 14px;
+}
+.number-entry,
+.find-options,
+.delivery,
+.country,
+.lookup-progress,
+.source-link,
+.source-record summary,
+.source-body a {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+.number-entry {
+  flex: 1;
+  gap: 14px;
+}
+.number-entry svg {
+  color: var(--ember);
+  width: 21px;
+}
+.number-entry input {
+  border: none;
+  background: transparent;
+  width: 100%;
+  font-size: 17px;
+  font-weight: 630;
+  letter-spacing: -0.3px;
+  padding: 7px 0;
+}
+.number-entry input::placeholder {
+  font-size: 15px;
+  color: var(--sub);
+  font-weight: 490;
+  opacity: 1;
+}
+.number-entry input:focus {
+  outline: 0;
+}
+.find-set:has(input:focus-visible) {
+  border-color: var(--orange);
+  box-shadow: 0 0 0 3px var(--tint);
+}
+.find-set > button {
+  min-width: 122px;
+  min-height: 42px;
+}
+.find-options {
+  gap: 18px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.country {
+  color: var(--sub);
+  white-space: nowrap;
+  font-weight: 520;
+}
+.find-options svg,
+.source-record summary svg,
+.lookup-progress svg {
+  width: 17px;
+  height: 17px;
+}
+.find-options select {
+  border: 0;
+  background: transparent;
+  padding: 7px 3px;
+  cursor: pointer;
+  border-radius: 6px;
+}
+.find-options select:hover {
+  background: var(--hover);
+}
+.delivery {
+  border-left: 1px solid var(--edge);
+  padding-left: 17px;
+  gap: 5px;
+}
+.lookup-note,
+.lookup-progress {
+  padding: 10px 4px 0;
+  color: var(--sub);
+  font-size: 13px;
+}
+.lookup-progress svg {
+  color: var(--ember);
+}
+.lookup-progress span {
+  margin-left: auto;
+}
+.find-wrap .notice,
+.source-area .notice {
+  margin: 10px 0;
+}
+.catalog-hero .cost {
+  padding: 7px clamp(15px, 1.8vw, 32px);
+}
+.catalog-hero .cost > strong {
+  font-size: clamp(23px, 2.52vw, 38px);
+  letter-spacing: -1.55px;
+  overflow-wrap: normal;
+}
+.catalog-hero .eyebrow {
+  flex-wrap: wrap;
+}
+.catalog-hero .demo-label {
+  white-space: nowrap;
+  text-decoration: none;
+}
+.catalog-hero .demo-label:hover {
+  text-decoration: underline;
+}
+.routes {
+  margin-top: 16px;
+  display: flex;
+  padding: 6px;
+  border-radius: 15px;
+  gap: 6px;
+}
+.routes button {
+  min-width: 0;
+  flex: 1;
+  background: transparent;
+  border: 1px solid transparent;
+  white-space: normal;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 6px;
+  text-align: left;
+  justify-items: start;
+  align-items: center;
+  padding: 12px 18px;
+  border-radius: 10px;
+}
+.routes button span {
+  grid-column: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 680;
+}
+.routes button small {
+  grid-column: 1;
+  font-size: 12px;
+}
+.routes button strong {
+  grid-column: 2;
+  grid-row: 1/3;
+  letter-spacing: -0.55px;
+  font-size: 18px;
+  text-align: right;
+}
+.source-area {
+  margin-top: 14px;
+}
+.source-record {
+  padding: 0 4px;
+}
+.source-record summary {
+  font-size: 12.5px;
+  color: var(--sub);
+  cursor: pointer;
+  list-style: none;
+}
+.source-record summary::-webkit-details-marker {
+  display: none;
+}
+.source-record summary span {
+  font-weight: 480;
+}
+.source-record summary svg:last-child {
+  width: 15px;
+}
+.source-record summary:hover strong {
+  color: var(--ember);
+}
+.source-record[open] summary svg:last-child {
+  transform: rotate(180deg);
+}
+.source-body {
+  display: grid;
+  gap: 12px;
+  margin: 12px 0 16px;
+  padding: 17px 19px;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  font-size: 13px;
+}
+.source-body > div {
+  display: grid;
+  grid-template-columns: 155px 1fr auto;
+  gap: 8px 18px;
+  align-items: start;
+}
+.source-body > p {
+  color: var(--sub);
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.source-body a,
+.source-link {
+  width: fit-content;
+  color: var(--ember);
+  font-weight: 670;
+  text-decoration: none;
+  gap: 3px;
+}
+.source-link {
+  font-size: 13px;
+}
+.source-body a:hover,
+.source-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.source-body a svg,
+.source-link svg {
+  width: 15px;
+  height: 15px;
+}
+.spend label {
+  font-size: 13px;
+  font-weight: 640;
+  display: block;
+  margin-bottom: 9px;
+}
+.spend > div {
+  display: flex;
+  gap: 9px;
+}
+.spend input {
+  font-variant-numeric: tabular-nums;
+  background: var(--surface);
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  padding: 8px 10px;
+  width: 100%;
+}
+.spend .hint {
+  margin: 7px 0 12px;
+  font-size: 12.5px;
+}
+.spend .hint button.link {
+  min-height: 0;
+  font-size: 12.5px;
+}
+.live-settings {
+  padding-top: 19px;
+}
+.row-detail .source-link {
+  margin: 8px 0 12px;
+}
+.row-detail .part-name,
+.data-table .part-name {
+  overflow-wrap: anywhere;
+}
+.source-area + .workspace {
+  margin-top: 16px;
+}
+footer.shell {
+  flex-wrap: wrap;
+  gap: 8px 18px;
+}
+.theme-options button {
+  transition: none;
+}
+.quoted-cost .source-link {
+  margin-top: 5px;
+}
+.extra-notice {
+  margin: 0 20px 10px;
+  padding: 12px;
+  border-radius: 8px;
+  color: var(--sub);
+  background: var(--soft);
+}
+.input-terms {
+  font-size: 13px;
+}
+@media (max-width: 1190px) {
+  .routes button {
+    display: flex;
+    flex-direction: column;
+    align-items: start;
+    gap: 4px;
+    padding: 12px 16px;
+  }
+  .routes button strong {
+    font-size: 21px;
+    text-align: left;
+  }
+  .tools {
+    gap: 6px;
+  }
+  .topbar .tools button.subtle {
+    margin-right: 0;
+  }
+}
+@media (max-width: 960px) {
+  .number-entry {
+    gap: 9px;
+  }
+  .country {
+    display: none;
+  }
+  .find-set {
+    gap: 14px;
+    padding-left: 16px;
+  }
+  .source-body > div {
+    grid-template-columns: 140px 1fr;
+  }
+  .source-body small {
+    grid-column: 2;
+  }
+  .topbar .shell {
+    gap: 16px;
+  }
+  .topbar nav {
+    gap: 12px;
+  }
+  .topbar button.brand {
+    font-size: 19px;
+  }
+}
+@media (max-width: 870px) and (min-width: 766px) {
+  .topbar nav button svg {
+    display: none;
+  }
+  .topbar .help-btn {
+    display: none;
+  }
+}
+@media (max-width: 765px) {
+  .find-set {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 5px 12px;
+    padding: 10px 11px 8px 15px;
+  }
+  .number-entry {
+    grid-row: 1;
+    grid-column: 1;
+  }
+  .find-options {
+    grid-row: 2;
+    grid-column: 1/3;
+    justify-content: space-between;
+    border-top: 1px solid var(--line);
+    padding-top: 4px;
+    gap: 5px;
+  }
+  .country {
+    display: flex;
+  }
+  .find-set > button {
+    grid-column: 2;
+    grid-row: 1;
+    min-width: 89px;
+    min-height: 36px;
+    padding: 6px 12px;
+  }
+  .delivery {
+    padding-left: 0;
+    border-left: 0;
+  }
+  .lookup-progress span {
+    display: none;
+  }
+  .lookup-note {
+    font-size: 12px;
+  }
+  .routes button {
+    padding: 9px;
+    justify-content: flex-start;
+  }
+  .routes button strong {
+    font-size: 17px;
+  }
+  .source-record summary {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 3px 8px;
+  }
+  .source-record summary span {
+    grid-row: 2;
+    grid-column: 2/4;
+  }
+  .catalog-hero .cost {
+    padding: 14px 16px;
+  }
+  .quoted-cost .source-link {
+    margin-left: auto;
+    font-size: 12px;
+  }
+}
+@media (max-width: 560px) {
+  .find-wrap {
+    margin-bottom: 13px;
+  }
+  .find-set {
+    padding: 8px 10px 6px;
+    gap: 6px;
+  }
+  .find-options {
+    font-size: 12px;
+  }
+  .find-options:has(> select) .country {
+    display: none;
+  }
+  .number-entry input::placeholder {
+    font-size: 13px;
+    letter-spacing: -0.35px;
+  }
+  .number-entry {
+    gap: 6px;
+  }
+  .number-entry svg {
+    width: 17px;
+  }
+  .find-set > button {
+    font-size: 12px;
+    min-width: 75px;
+  }
+  .source-body {
+    padding: 14px;
+  }
+  .source-body > div {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .source-body small {
+    font-size: 12px;
+  }
+  .routes {
+    flex-direction: column;
+    padding: 4px;
+    gap: 2px;
+  }
+  .routes button {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 0 4px;
+    padding: 7px 10px;
+  }
+  .routes button strong {
+    font-size: 16px;
+  }
+  .routes button small {
+    font-size: 11.5px;
+  }
+  .source-area {
+    margin-top: 12px;
+  }
+  .catalog-hero .cost > strong {
+    font-size: clamp(20px, 5vw, 25px);
+    letter-spacing: -1px;
+  }
+  .tools .help-btn {
+    display: none;
+  }
+  .topbar .shell {
+    gap: 0;
+  }
+  .topbar button.brand {
+    font-size: 17px;
+  }
+  .topbar .tools {
+    gap: 2px;
+  }
+  .order-heading .source-link {
+    font-size: 0;
+    gap: 0;
+  }
+  .order-heading .source-link svg {
+    width: 16px;
+    height: 16px;
+  }
+}
+@media (max-width: 370px) {
+  .topbar button.brand {
+    font-size: 15px;
+    gap: 4px;
+  }
+  .topbar .tools button {
+    padding-inline: 6px;
+  }
+  .plan-heading .dark svg {
+    display: none;
+  }
+  .plan-heading .dark {
+    padding-inline: 7px;
+  }
+  .find-set .number-entry svg {
+    display: none;
+  }
+  .number-entry input::placeholder {
+    font-size: 12px;
+  }
+}
+
+.stock-note {
+  padding: 2px 24px 12px;
+  color: var(--sub);
+  font-size: 13px;
+  line-height: 1.55;
+}
+.stock-note strong {
+  font-weight: 630;
+  color: var(--ink);
+}
+@media (max-width: 560px) {
+  .stock-note {
+    padding-inline: 14px;
+  }
+}
+
+.parcel-note {
+  padding: 0 clamp(14px, 2vw, 27px) 15px;
+  color: var(--sub);
+  font-size: 13px;
+}
+.parcel-note a {
+  color: var(--ember);
+  font-weight: 620;
+}
+.stock-filter {
+  margin-bottom: 14px;
+}

@@ -173,7 +173,7 @@ function evaluate(p: Project, copies: number[]) {
   const sources: Item[] = []
   let cost = 0,
     pieces = 0
-  const sellers = new Set<string>()
+  const sellers = new Map<string, { o: Offer; subtotal: number }>()
   const unpack = (rows: Item[]) =>
     rows.forEach((x) => {
       for (let i = 0; i < x.qty; i++) sources.push(x)
@@ -183,12 +183,19 @@ function evaluate(p: Project, copies: number[]) {
     if (!units) return
     const o = p.offers[i]
     const key = JSON.stringify([o.channel, o.seller])
-    cost += o.price * units + (sellers.has(key) ? 0 : o.shipping)
-    sellers.add(key)
+    const basket = sellers.get(key) || { o, subtotal: 0 }
+    basket.subtotal += o.price * units
+    sellers.set(key, basket)
     const start = sources.length
     for (let n = 0; n < units; n++) unpack(o.items)
     pieces += sources.length - start
   })
+  for (const { o, subtotal } of sellers.values()) {
+    if (subtotal < (o.minimum || 0)) return undefined
+    cost +=
+      subtotal + (o.threshold && subtotal >= o.threshold ? o.reducedShipping || 0 : o.shipping)
+  }
+  if (p.settings.budget !== undefined && cost > p.settings.budget) return undefined
   const slots: { part: string; color: string; flex: boolean }[] = []
   for (const t of p.target)
     for (let j = 0; j < t.qty; j++) {
@@ -226,6 +233,7 @@ function oracle(p: Project) {
   function visit(index: number) {
     if (index === p.offers.length) {
       const metrics = evaluate(p, chosen)
+      if (!metrics) return
       const n = best ? metrics.findIndex((v, i) => v !== best![i]) : -1
       if (!best || (n >= 0 && metrics[n] < best[n])) best = metrics
       return
@@ -233,6 +241,14 @@ function oracle(p: Project) {
     const o = p.offers[index]
     const enabled =
       !p.settings.inventoryOnly &&
+      o.items.some((x) =>
+        p.target.some(
+          (t) =>
+            t.part === x.part &&
+            (t.color === x.color || (p.settings.allowHiddenColors && t.hidden)),
+        ),
+      ) &&
+      (!p.settings.newOnly || o.condition === 'new') &&
       (o.kind === 'set' ? p.settings.useSets : p.settings.useLoose) &&
       !p.settings.disabledChannels.includes(o.channel)
     for (let i = 0; i <= (enabled ? o.stock : 0); i++) {
@@ -244,7 +260,7 @@ function oracle(p: Project) {
   return best
 }
 
-test('agrees with exhaustive baskets and per-piece matching on 250 seeded markets', () => {
+test('agrees with exhaustive baskets and per-piece matching on 250 seeded markets with and without order rules', () => {
   let seed = 41072
   const draw = (n: number) => {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
@@ -284,5 +300,36 @@ test('agrees with exhaustive baskets and per-piece matching on 250 seeded market
       out.fromLoose + out.fromSets + out.leftovers.reduce((s, x) => s + x.qty, 0),
     ]
     assert.deepEqual(actual, oracle(p), 'Trial ' + trial + ' ' + JSON.stringify(p))
+
+    // Same enumerator, with basket eligibility, two delivery rates and a spend limit.
+    p.settings.budget = trial % 3 ? trial % 23 : undefined
+    p.settings.newOnly = trial % 7 === 0
+    p.offers.forEach((o, j) => {
+      o.condition = j % 2 ? 'used' : 'new'
+      if (o.seller === '1') {
+        o.minimum = trial % 6 || undefined
+        o.threshold = 4 + (trial % 9)
+        o.reducedShipping = trial % 2
+      }
+    })
+    const constrained = optimize(highs, p)
+    const uncapped = oracle({ ...p, settings: { ...p.settings, budget: undefined } })!
+    assert.equal(
+      constrained.maxAvailable,
+      Math.abs(uncapped[0]),
+      'Available stock in trial ' + trial,
+    )
+    assert.deepEqual(
+      [
+        -constrained.covered,
+        constrained.total,
+        constrained.swapped - constrained.covered,
+        constrained.fromSets +
+          constrained.fromLoose +
+          constrained.leftovers.reduce((s, x) => s + x.qty, 0),
+      ],
+      oracle(p),
+      'Delivery trial ' + trial + ' ' + JSON.stringify(p),
+    )
   }
 })

@@ -3,8 +3,9 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-{{HASH}}' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; font-src data:; img-src data: blob:; worker-src blob:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
-<meta name="color-scheme" content="light">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-{{HASH}}' 'sha256-{{THEMEHASH}}' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; font-src data:; img-src data: blob:; worker-src blob:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="color-scheme" content="dark light">
+<script>{{THEME}}</script>
 <title>BrickOptimizer · Rebuild planner</title>
 <link rel="icon" href="data:image/svg+xml;base64,{{ICON}}">
 <style>@font-face{font-family:DM Sans;src:url(data:font/woff2;base64,{{FONT}}) format("woff2");font-style:normal;font-weight:100 1000;font-display:swap}{{CSS}}</style>

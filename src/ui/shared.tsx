@@ -14,6 +14,7 @@ export const catalogsText: Record<Catalog, string> = {
   rebrickable: 'Rebrickable',
   custom: 'Custom',
 }
+export const snapshot = document.getElementById('snapshot')?.textContent
 export const storageKey = 'brickoptimizer.workspace.v1'
 
 export type Page = 'Planner' | 'Offers' | 'Inventory' | 'Bill of materials'
@@ -43,6 +44,13 @@ export interface Controls {
 }
 
 export function formattedPrice(value: number, p: Project) {
+  if (p.currency === 'CZK')
+    return (
+      new Intl.NumberFormat('en-GB', {
+        minimumFractionDigits: value % 100 ? 2 : 0,
+        maximumFractionDigits: 2,
+      }).format(value / 100) + ' Kč'
+    )
   return new Intl.NumberFormat('en-IE', {
     style: 'currency',
     currency: p.currency,
@@ -113,7 +121,7 @@ export function setLabel(o: Pick<Offer, 'id' | 'setNumber' | 'inventoryVersion'>
     'Set #' +
     n +
     (o.inventoryVersion ? ' · v' + o.inventoryVersion : '') +
-    (n !== o.id ? ' · ' + o.id : '')
+    (n !== o.id && !o.id.endsWith('-' + n) ? ' · ' + o.id : '')
   )
 }
 
@@ -258,7 +266,7 @@ const glossary = new Map(
   [...shapes].map(([part, [w, d, h]]) => [part, (h === 3 ? 'Brick ' : 'Plate ') + d + ' × ' + w]),
 )
 export function colorInfo(project: Project, color: string) {
-  return project.catalog === 'ldraw' ? swatches.get(color) : undefined
+  return project.catalog === 'ldraw' ? swatches.get(color) : project.lookup?.colors[color]
 }
 export function Color({ p, color }: { p: Project; color: string }) {
   const info = colorInfo(p, color)
@@ -270,6 +278,7 @@ export function Color({ p, color }: { p: Project; color: string }) {
   )
 }
 export function partTitle(p: Project, item: Item) {
+  if (p.lookup && Object.hasOwn(p.lookup.names, item.part)) return p.lookup.names[item.part]
   return p.catalog !== 'custom' ? glossary.get(item.part) : undefined
 }
 export function Part({ p, item }: { p: Project; item: Item }) {

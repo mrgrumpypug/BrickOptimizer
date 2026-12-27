@@ -36,11 +36,12 @@ async function bundle(entry) {
   return script.outputFiles[0].text.replace(/<\/script/gi, '<\\/script')
 }
 
-const [app, worker, inspector, css] = await Promise.all([
+const [app, worker, inspector, css, connected] = await Promise.all([
   bundle('src/ui/main.tsx'),
   bundle('src/worker.ts'),
   bundle('src/inspection.ts'),
   bundle('src/ui/style.css'),
+  bundle('src/ui/connected.css'),
 ])
 const licenses = ['BrickOptimizer\n\n' + read('LICENSE')]
 for (const name of [
@@ -62,12 +63,16 @@ const art = { mark: 'data:image/svg+xml;base64,' + logo }
 for (const slug of ['harbor-light', '560523', '89520', '74123']) {
   art[slug] = 'data:image/webp;base64,' + binary('assets/' + slug + '.webp')
 }
+const theme =
+  "try{const t=localStorage.getItem('brickoptimizer.theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch{}"
 const values = {
+  THEME: theme,
+  THEMEHASH: createHash('sha256').update(theme).digest('base64'),
   APP: app,
   ICON: logo,
   WORKER: worker,
   INSPECTOR: inspector,
-  CSS: css,
+  CSS: css + connected,
   HASH: createHash('sha256').update(app).digest('base64'),
   FONT: binary('node_modules/@fontsource-variable/dm-sans/files/dm-sans-latin-wght-normal.woff2'),
   NOTICES: json(licenses),
@@ -83,7 +88,29 @@ mkdirSync('dist', { recursive: true })
 const name = 'BrickOptimizer.html'
 writeFileSync('dist/' + name, html)
 // The starter archive has an explicit allowlist. Never glob a user's projects.
-const pack = new Map([[name, Buffer.from(html)]])
+const serverName = 'BrickOptimizer.server.cjs'
+const launcherName = 'BrickOptimizer.cmd'
+const server = await build({
+  entryPoints: ['src/live/start.ts'],
+  bundle: true,
+  platform: 'node',
+  target: 'node24',
+  format: 'cjs',
+  write: false,
+  legalComments: 'inline',
+  charset: 'utf8',
+  logLevel: 'error',
+})
+const launcher = Buffer.from(read(launcherName).replaceAll('\n', '\r\n'))
+const companion = Buffer.from(server.outputFiles[0].contents)
+writeFileSync('dist/' + serverName, companion)
+writeFileSync('dist/' + launcherName, launcher)
+const pack = new Map([
+  [name, Buffer.from(html)],
+  [serverName, companion],
+  [launcherName, launcher],
+])
+pack.set('NOTICES.txt', Buffer.from(licenses.join('\n\n')))
 for (const path of [
   'START-HERE.md',
   'LICENSE',

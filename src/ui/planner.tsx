@@ -2,6 +2,7 @@ import type { ComponentChildren } from 'preact'
 import { useState } from 'preact/hooks'
 import {
   Box,
+  ArrowUpRight,
   ArrowRight,
   ArrowDownRight,
   Check,
@@ -27,6 +28,8 @@ import {
   TriangleAlert,
   ScanLine,
 } from 'lucide-preact'
+import { Budget, Routes, Sources } from './connected.tsx'
+import { looseTerms, providers } from '../core/lookup.ts'
 import { count, itemKey } from '../core/project.ts'
 import type { Item, Project, Settings } from '../core/project.ts'
 import type { Comparison, Plan, Purchase } from '../core/plan.ts'
@@ -141,6 +144,22 @@ function SettingsPanel({ c }: { c: Controls }) {
           </>
         )}
       </div>
+      {!s.inventoryOnly &&
+        (p.lookup || s.budget !== undefined || s.newOnly || p.offers.some((o) => o.condition)) && (
+          <div class="settings-group live-settings">
+            <Budget c={c} />
+            <Toggle
+              label="New pieces only"
+              sub={
+                s.newOnly
+                  ? 'Exclude used and unspecified condition'
+                  : 'New and used listings allowed'
+              }
+              checked={!!s.newOnly}
+              change={(v) => patch({ newOnly: v })}
+            />
+          </div>
+        )}
       {!s.inventoryOnly && (
         <div class="settings-group channels">
           <h3>Buying channels</h3>
@@ -244,7 +263,7 @@ function Total({ comparison, p }: { comparison: Comparison; p: Project }) {
       </div>
     )
   return (
-    <div class="cost">
+    <div class="cost quoted-cost">
       <span class="cost-label">{plan.missing ? 'Priced portion only' : 'Delivered total'}</span>
       <strong>{price(plan.total)}</strong>
       {saving > 0 && (
@@ -256,10 +275,28 @@ function Total({ comparison, p }: { comparison: Comparison; p: Project }) {
         {saving > 0
           ? 'vs. ' + price(looseOnly!.total) + ' for loose parts'
           : plan.missing
-            ? plural(plan.missing, 'piece') + ' unpriced'
+            ? plural(plan.missing, 'piece') +
+              ' unpriced' +
+              (p.lookup && plan.shipping ? ' · ' + price(plan.shipping) + ' shipping' : '')
             : plan.orders.length
-              ? 'Includes ' + price(plan.shipping) + ' shipping'
+              ? plan.shipping
+                ? 'Includes ' + price(plan.shipping) + ' shipping'
+                : p.lookup?.delivery === 'pickup'
+                  ? 'Free pickup'
+                  : 'Free shipping'
               : 'Covered by your inventory'}
+        {comparison.original?.url &&
+          plan.orders.some((o) => o.purchases.some((x) => x.id === comparison.original!.id)) && (
+            <a
+              class="source-link"
+              href={comparison.original.url}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Full set at {comparison.original.seller}
+              <ArrowUpRight />
+            </a>
+          )}
       </p>
     </div>
   )
@@ -270,7 +307,7 @@ function Hero({ comparison, c }: { comparison: Comparison; c: Controls }) {
   const { plan } = comparison
   const sample = activeSample(p)
   return (
-    <section class="hero card" aria-label="Build summary">
+    <section class={'hero card' + (p.lookup ? ' catalog-hero' : '')} aria-label="Build summary">
       <div class={'hero-art' + (sample ? '' : ' abstract')} aria-hidden="true">
         {sample ? <img src={art['harbor-light']} alt="" /> : <InventoryMosaic p={p} />}
       </div>
@@ -279,6 +316,24 @@ function Hero({ comparison, c }: { comparison: Comparison; c: Controls }) {
           {isDemo ? (
             <>
               <span class="demo-label">Example</span> Sample prices
+            </>
+          ) : p.lookup ? (
+            <>
+              <a
+                class="demo-label"
+                href={'https://rebrickable.com/sets/' + p.lookup.setNumber + '/'}
+                target="_blank"
+                rel="noopener noreferrer"
+                title="View set on Rebrickable"
+              >
+                #{p.lookup.setNumber} ↗
+              </a>
+              Inventory v{p.lookup.inventoryVersion} ·{' '}
+              {p.lookup.delivery === 'inventory'
+                ? 'BOM'
+                : p.lookup.delivery === 'pickup'
+                  ? 'Czech pickup'
+                  : 'Czech delivery'}
             </>
           ) : (
             <>
@@ -330,7 +385,9 @@ function InventoryMosaic({ p }: { p: Project }) {
         const item = sorted[index % sorted.length]
         const x = 120 + (i - j) * 34
         const y = 128 + (i + j - h * 2) * 16 - h * 23
-        const color = colors[(item.part.charCodeAt(0) + index) % colors.length]
+        const color =
+          p.lookup?.colors[item.color]?.[1] ||
+          colors[(item.part.charCodeAt(0) + index) % colors.length]
         bricks.push(
           <g transform={'translate(' + x + ' ' + y + ')'} fill={color}>
             <path d="M-33 0 0 -16 33 0 33 23 0 39 -33 23Z" />
@@ -352,11 +409,13 @@ function PartTable({
   rows,
   amount = 'Quantity',
   price,
+  lot,
 }: {
   p: Project
   rows: Item[]
   amount?: string
   price?: (i: number) => number
+  lot?: (i: number) => string
 }) {
   const { query, setQuery, paging, results } = usePaged(rows, (x, q) => matches(p, x, q), 24)
   return (
@@ -379,6 +438,7 @@ function PartTable({
               <tr>
                 <td>
                   <Part item={x} p={p} />
+                  {lot && <small>{lot(rows.indexOf(x))}</small>}
                 </td>
                 <td>
                   <Color p={p} color={x.color} />
@@ -411,6 +471,7 @@ function PurchaseRow({
   const thumbnail = offer ? sampleImage(offer) : null
   const total = set ? set.units * set.price : loose!.reduce((sum, x) => sum + x.price * x.units, 0)
   const used = set ? set.used : loose!.reduce((sum, x) => sum + x.used, 0)
+  const received = set ? set.pieces : loose!.reduce((sum, x) => sum + x.pieces, 0)
   const price = (n: number) => formattedPrice(n, p)
   const [name, subtitle] = set
     ? [
@@ -435,6 +496,12 @@ function PurchaseRow({
             {used} of {set.pieces} pieces used across {plural(set.units, 'copy', 'copies')}.{' '}
             {set.pieces - used} left over.
           </p>
+          {offer.url && (
+            <a href={offer.url} rel="noreferrer noopener" target="_blank" class="source-link">
+              View listing at {offer.seller}
+              <ArrowUpRight />
+            </a>
+          )}
           <PartTable p={p} rows={rows} amount="Used" />
         </>
       )
@@ -444,6 +511,7 @@ function PurchaseRow({
       <PartTable
         p={p}
         rows={loose!.map((x) => ({ ...items.get(x.id)!, qty: x.units }))}
+        lot={p.lookup ? (i) => loose![i].id + ' · ' + loose![i].name : undefined}
         price={(i) => loose![i].units * loose![i].price}
       />
     )
@@ -462,9 +530,13 @@ function PurchaseRow({
           <small>{subtitle}</small>
         </span>
         <span class="purchase-count">
-          <b>{used}</b> {used === 1 ? 'piece' : 'pieces'}
+          <b>{used.toLocaleString('en-US')}</b> {used === 1 ? 'piece' : 'pieces'}
           <small>
-            {set ? 'of ' + set.pieces + ' in set' + (set.units > 1 ? 's' : '') : 'individual'}
+            {set
+              ? 'of ' + set.pieces + ' in set' + (set.units > 1 ? 's' : '')
+              : received > used
+                ? 'of ' + received + ' bought'
+                : 'individual'}
           </small>
         </span>
         <span class="purchase-cost">{price(total)}</span>
@@ -483,15 +555,35 @@ function Orders({ c, plan }: { c: Controls; plan: Plan }) {
       {plan.orders.map((order, index) => {
         const sets = order.purchases.filter((x) => x.kind === 'set')
         const loose = order.purchases.filter((x) => x.kind === 'loose')
+        const checker =
+          p.lookup &&
+          order.channel === providers.kockar.name &&
+          loose.some((x) => x.id.startsWith('K-'))
         return (
           <section class="order" key={JSON.stringify([order.channel, order.seller])}>
             <div class="order-heading">
               <Store size={17} />
               <strong>{order.seller}</strong>
-              <span>{order.channel}</span>
+              {order.channel !== order.seller && <span>{order.channel}</span>}
+              {checker && (
+                <a
+                  class="source-link"
+                  href="https://www.kockarczbricks.cz/doplnit/en/seznam"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Check list
+                  <ArrowUpRight />
+                </a>
+              )}
               <div class="shipping">
                 <Truck size={15} />
-                {order.shipping ? price(order.shipping) + ' shipping' : 'Free shipping'}
+                {order.shipping
+                  ? price(order.shipping) +
+                    (p.lookup?.delivery === 'pickup' ? ' pickup' : ' shipping')
+                  : p.lookup?.delivery === 'pickup'
+                    ? 'Free pickup'
+                    : 'Free shipping'}
               </div>
             </div>
             {sets.map((set) => (
@@ -499,6 +591,16 @@ function Orders({ c, plan }: { c: Controls; plan: Plan }) {
             ))}
             {!!loose.length && (
               <PurchaseRow p={p} loose={loose} plan={plan} key={'loose' + index} />
+            )}
+            {checker && (
+              <p class="parcel-note">
+                The quoted rate assumes one parcel up to {looseTerms.maxGrams / 1000} kg. Confirm
+                packed weight and{' '}
+                <a href={providers.kockar.url} target="_blank" rel="noopener noreferrer">
+                  delivery rates
+                </a>
+                .
+              </p>
             )}
           </section>
         )
@@ -598,6 +700,7 @@ function PlanCard({ c, comparison }: { c: Controls; comparison: Comparison }) {
   const { plan, exactOnly } = comparison
   const { project: p, show } = c
   const [view, setView] = useState('')
+  const [showUnavailable, setShowUnavailable] = useState(false)
   const tabs: string[] = []
   if (plan.mode === 'shopping') tabs.push('Purchases')
   if (plan.missing) tabs.push('Missing')
@@ -605,6 +708,8 @@ function PlanCard({ c, comparison }: { c: Controls; comparison: Comparison }) {
   if (plan.swapped) tabs.push('Color changes')
   if (plan.leftovers.length) tabs.push('Leftovers')
   const active = tabs.includes(view) ? view : tabs[0]
+  const beyondLimit = plan.maxAvailable - plan.covered
+  const unavailable = plan.required - plan.maxAvailable
   const savings =
     exactOnly && !exactOnly.missing && !plan.missing ? exactOnly.total - plan.total : 0
   return (
@@ -620,7 +725,8 @@ function PlanCard({ c, comparison }: { c: Controls; comparison: Comparison }) {
           ) : (
             <span class="partial">
               <TriangleAlert size={16} />
-              {plan.covered} of {plan.required} pieces covered
+              {plan.covered.toLocaleString('en-US')} of {plan.required.toLocaleString('en-US')}{' '}
+              pieces covered
             </span>
           )}
         </div>
@@ -629,13 +735,42 @@ function PlanCard({ c, comparison }: { c: Controls; comparison: Comparison }) {
           Export plan
         </button>
       </div>
+      {plan.orders.some((o) =>
+        o.purchases.some((x) => x.kind === 'loose' && x.pieces > x.used),
+      ) && (
+        <p class="extra-notice">
+          Extra loose units help meet a minimum order or reduce shipping. Check Leftovers for
+          quantities.
+        </p>
+      )}
       {plan.missing > 0 && (
-        <button class="missing-note" onClick={() => setView('Missing')}>
+        <button
+          class="missing-note"
+          onClick={() => {
+            setShowUnavailable(false)
+            setView('Missing')
+          }}
+        >
           <Info size={17} />
           {plural(plan.missing, 'piece')} still needed
           {plan.mode === 'shopping' ? ' · excluded from the price' : ''}
           <ChevronRight />
         </button>
+      )}
+      {plan.mode === 'shopping' && plan.missing > 0 && p.settings.budget !== undefined && (
+        <p class="stock-note">
+          {beyondLimit > 0 ? (
+            <>
+              Removing the {formattedPrice(p.settings.budget, p)} limit would cover{' '}
+              {plural(beyondLimit, 'more piece')}.{' '}
+            </>
+          ) : (
+            <>Raising the spending limit would not cover more pieces. </>
+          )}
+          {unavailable > 0 && (
+            <strong>{plural(unavailable, 'piece')} unavailable from the selected sources.</strong>
+          )}
+        </p>
       )}
       {plan.swapped > 0 && (
         <button class="swap-note" onClick={() => setView('Color changes')}>
@@ -662,7 +797,24 @@ function PlanCard({ c, comparison }: { c: Controls; comparison: Comparison }) {
             <List />
             Still needed in the original colors
           </p>
-          <PartTable p={p} rows={plan.shortfall} />
+          {beyondLimit > 0 && !!plan.stockShortfall?.length && (
+            <label class="check-line stock-filter">
+              <input
+                type="checkbox"
+                checked={showUnavailable}
+                onChange={(e) => setShowUnavailable(e.currentTarget.checked)}
+              />
+              <span class="check-icon">
+                <Check size={13} strokeWidth={3.5} />
+              </span>
+              Only unavailable at any budget ({unavailable.toLocaleString('en-US')})
+            </label>
+          )}
+          <PartTable
+            key={showUnavailable ? 'stock' : 'all'}
+            p={p}
+            rows={showUnavailable && plan.stockShortfall ? plan.stockShortfall : plan.shortfall}
+          />
         </div>
       )}
       {active === 'Leftovers' && (
@@ -725,16 +877,25 @@ export function Planner({
   result?: Comparison
   state: ComponentChildren
 }) {
+  const p = c.project
   return (
     <>
       {result ? <Hero c={c} comparison={result} /> : state}
+      {p.lookup && (
+        <>
+          {result && <Routes c={c} result={result} />}
+          <Sources p={p} />
+        </>
+      )}
       <div class="workspace">
         {result ? <PlanCard c={c} comparison={result} /> : <div class="placeholder" />}
         <SettingsPanel c={c} />
       </div>
       <p class="footnote">
-        Based on your listed prices, stock and flat shipping per seller. Verify quotes before
-        buying.
+        {p.lookup
+          ? 'Compared within the loaded stock, shipping rules and selected limits. Unpriced pieces are excluded.'
+          : 'Based on your listed prices, stock and shipping per seller.'}{' '}
+        Verify quotes before buying.
       </p>
     </>
   )

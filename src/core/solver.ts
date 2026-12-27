@@ -19,6 +19,7 @@ function add(s: Supply, n: number, col?: number, stock = 1) {
 /** The model contains numeric columns only. No user labels are evaluated as LP syntax. */
 class Matrix {
   limits: number[] = []
+  coverage: number[] = []
   prices: number[] = []
   pieces: number[] = []
   exact: number[] = []
@@ -29,6 +30,7 @@ class Matrix {
   upper: number[] = []
 
   variable(limit: number, price = 0, pieces = 0, exact = 0) {
+    this.coverage.push(0)
     this.prices.push(price)
     this.pieces.push(pieces)
     this.exact.push(exact)
@@ -49,7 +51,9 @@ class Matrix {
   solve(highs: Highs): number[] {
     const numCols = this.limits.length
     if (!numCols) return []
-    const objectives = [this.prices, this.exact, this.pieces].filter((x) => x.some(Boolean))
+    const objectives = [this.coverage, this.prices, this.exact, this.pieces].filter((x) =>
+      x.some(Boolean),
+    )
     let result: number[] = []
     // Each pass fixes the preceding optimum exactly. One cent always matters more
     // than another tie-break, even on large inventories.
@@ -115,7 +119,11 @@ export function choose(
   owned: Item[],
   offers: Offer[],
   flexible: boolean,
+  uncolored = false,
+  budget?: number,
 ) {
+  const partGroup = (x: Item) =>
+    uncolored && x.color === '9999' ? JSON.stringify([x.part, null]) : x.part
   type Group = {
     total: Supply
     required: number
@@ -125,7 +133,7 @@ export function choose(
   const groups = new Map<string, Group>()
   const byColor = new Map<string, Supply>()
   for (const need of target) {
-    const group: Group = groups.get(need.part) || {
+    const group: Group = groups.get(partGroup(need)) || {
       total: supply(),
       required: 0,
       rows: [],
@@ -136,10 +144,10 @@ export function choose(
     group.required += need.qty
     if (flexible) group.flexible += need.hidden || 0
     byColor.set(itemKey(need), stock)
-    groups.set(need.part, group)
+    groups.set(partGroup(need), group)
   }
   function credit(item: Item, col?: number, stock?: number) {
-    const group = groups.get(item.part)
+    const group = groups.get(partGroup(item))
     if (!group) return
     const exact = byColor.get(itemKey(item))
     if (exact) add(exact, item.qty, col, stock)
@@ -148,43 +156,124 @@ export function choose(
   for (const item of owned) credit(item)
 
   const model = new Matrix()
-  const fees = new Map<string, number>()
   const listings: { offer: Offer; col: number }[] = []
+  type Candidate = { offer: Offer; stock: number }
+  const sellers = new Map<string, { candidates: Candidate[]; value: number }>()
+  const demand = new Map(
+    target.map((row) => [itemKey(row), row.qty - (flexible ? row.hidden || 0 : 0)]),
+  )
   for (const offer of offers) {
-    // No solution needs copies beyond the highest demand for any component.
+    // Only items that can cover a demand enter the price search. Extra copies
+    // of those items may be economical to meet a minimum or a delivery tier.
     let useful = 0
     for (const item of offer.items) {
-      const group = groups.get(item.part)
-      if (group && (group.flexible || byColor.has(itemKey(item)))) {
-        useful = Math.max(useful, Math.ceil(group.required / item.qty))
-      }
+      const group = groups.get(partGroup(item))
+      if (group)
+        useful = Math.max(
+          useful,
+          Math.ceil(((demand.get(itemKey(item)) || 0) + group.flexible) / item.qty),
+        )
     }
-    const stock = Math.min(offer.stock, useful)
+    if (!useful) continue
+    const tier = Math.max(offer.minimum || 0, offer.shipping ? offer.threshold || 0 : 0)
+    const stock = Math.min(
+      offer.stock,
+      Math.max(useful, offer.price ? Math.ceil(tier / offer.price) : 0),
+    )
     if (!stock) continue
-    const col = model.variable(stock, offer.price, count(offer.items))
-    listings.push({ offer, col })
-    for (const item of offer.items) credit(item, col, stock)
-    if (offer.shipping) {
-      const key = sellerKey(offer)
-      const fee = fees.get(key) ?? model.variable(1, offer.shipping)
-      fees.set(key, fee)
+    const key = sellerKey(offer)
+    const seller = sellers.get(key) || { candidates: [], value: 0 }
+    seller.candidates.push({ offer, stock })
+    seller.value = safe(seller.value + stock * offer.price)
+    sellers.set(key, seller)
+  }
+  for (const { candidates, value } of sellers.values()) {
+    const { minimum = 0, shipping, threshold, reducedShipping = 0 } = candidates[0].offer
+    // Taking all remaining stock is still feasible, so its coverage is attainable.
+    if (value < minimum) continue
+    const active = shipping || minimum ? model.variable(1, shipping) : undefined
+    const basket: Terms = new Map()
+    for (const { offer, stock } of candidates) {
+      const col = model.variable(stock, offer.price, count(offer.items))
+      listings.push({ offer, col })
+      for (const item of offer.items) credit(item, col, stock)
+      basket.set(col, offer.price)
+      if (active !== undefined)
+        model.row(
+          new Map([
+            [active, stock],
+            [col, -1],
+          ]),
+          0,
+        )
+    }
+    if (active === undefined) continue
+    if (minimum) model.row(new Map([...basket, [active, -minimum]]), 0)
+    if (shipping && threshold && value >= threshold) {
+      const waived = model.variable(1, reducedShipping - shipping)
       model.row(
         new Map([
-          [fee, stock],
-          [col, -1],
+          [active, 1],
+          [waived, -1],
         ]),
         0,
       )
+      model.row(new Map([...basket, [waived, -threshold]]), 0)
     }
   }
 
-  let maxCovered = 0
+  if (budget !== undefined)
+    model.row(new Map(model.prices.map((c, j) => [j, c])), -Infinity, budget)
+  // All eligible stock can be bought together if the spending limit is lifted.
+  // Compute this bound before solving to distinguish price from lack of stock.
+  // For flexible groups several assignments can attain that count, so avoid
+  // attributing their deficits to any particular color.
+  const stockShortfall: Item[] | undefined =
+    flexible && target.some((row) => row.hidden) ? undefined : []
+  let maxAvailable = 0
   for (const group of groups.values()) {
     let protectedCount = 0
     for (const { need, stock } of group.rows) {
       const strict = need.qty - (flexible ? need.hidden || 0 : 0)
       const fixed = Math.min(strict, stock.available)
       protectedCount += fixed
+      if (fixed < strict)
+        stockShortfall?.push({ part: need.part, color: need.color, qty: strict - fixed })
+    }
+    const available = group.flexible
+      ? Math.min(group.total.available, protectedCount + group.flexible)
+      : protectedCount
+    maxAvailable = safe(maxAvailable + available)
+    if (budget !== undefined) {
+      // A spend limit can make all-stock coverage unattainable. Add explicit
+      // demand variables, maximize their sum, then fix that integer optimum.
+      const fixed: Terms = new Map()
+      for (const { need, stock } of group.rows) {
+        const strict = need.qty - (flexible ? need.hidden || 0 : 0)
+        const limit = Math.min(strict, stock.available)
+        if (limit) {
+          const covered = model.variable(limit)
+          model.row(new Map([...stock.terms, [covered, -1]]), -stock.owned)
+          if (group.flexible) fixed.set(covered, 1)
+          else model.coverage[covered] = -1
+        }
+        if (group.flexible && stock.available) {
+          const exact = model.variable(Math.min(need.qty, stock.available), 0, 0, -1)
+          model.row(new Map([...stock.terms, [exact, -1]]), -stock.owned)
+        }
+      }
+      if (group.flexible) {
+        const total = model.variable(Math.min(group.required, group.total.available))
+        model.coverage[total] = -1
+        fixed.set(total, -1)
+        model.row(fixed, -group.flexible)
+        model.row(new Map([...group.total.terms, [total, -1]]), -group.total.owned)
+      }
+      continue
+    }
+    for (const { need, stock } of group.rows) {
+      const strict = need.qty - (flexible ? need.hidden || 0 : 0)
+      const fixed = Math.min(strict, stock.available)
       if (fixed > stock.owned) model.row(stock.terms, fixed - stock.owned)
       // Reward matching the original colors of flexible units when cost ties.
       const baseline = Math.max(stock.owned, fixed)
@@ -196,16 +285,17 @@ export function choose(
         model.row(terms, baseline - stock.owned)
       }
     }
-    if (group.flexible) {
-      const covered = Math.min(group.total.available, protectedCount + group.flexible)
-      if (covered > group.total.owned) model.row(group.total.terms, covered - group.total.owned)
-      maxCovered += covered
-    } else maxCovered += protectedCount
+    if (group.flexible && available > group.total.owned)
+      model.row(group.total.terms, available - group.total.owned)
   }
   const quantities = model.solve(highs)
+  const maxCovered =
+    budget === undefined
+      ? maxAvailable
+      : model.coverage.reduce((n, c, j) => safe(n - c * quantities[j]), 0)
   const selected: Selection[] = listings.flatMap(({ offer, col }) =>
     quantities[col] ? [{ offer, units: quantities[col] }] : [],
   )
   const cost = model.prices.reduce((sum, c, j) => safe(sum + c * quantities[j]), 0)
-  return { selected, maxCovered, cost }
+  return { selected, maxCovered, maxAvailable, stockShortfall, cost }
 }

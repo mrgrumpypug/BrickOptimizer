@@ -1,7 +1,7 @@
 {
   "name": "brickoptimizer",
-  "version": "0.1.0",
-  "description": "Offline donor-set and loose-part rebuild planner",
+  "version": "0.2.0",
+  "description": "Local rebuild planner with set lookup, stock, shipping and offline imports",
   "private": true,
   "license": "SEE LICENSE IN LICENSE",
   "type": "module",
@@ -10,6 +10,7 @@
   },
   "scripts": {
     "build": "node scripts/build.mjs",
+    "start": "node dist/BrickOptimizer.server.cjs --open",
     "test": "node --test tests/*.test.ts",
     "typecheck": "tsc --noEmit",
     "check": "npm run typecheck && npm test && npm run build",

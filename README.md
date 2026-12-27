@@ -1,12 +1,19 @@
 # BrickOptimizer
 
-Find the lowest delivered cost to rebuild a retired model from **parts you own, whole donor sets and loose pieces**. Supply the inventories and prices you want to compare. BrickOptimizer calculates a shopping list and tells you which parts are still missing.
+Enter a set number and compare the delivered cost of a **complete set, donor sets and loose bricks**. BrickOptimizer uses the pieces you own first when an exact match is available. You get a bill of materials (BOM), a shopping list by seller and a count of the pieces still missing.
 
-**[Download the offline app](https://github.com/mrgrumpypug/BrickOptimizer/releases/latest/download/BrickOptimizer.html)** · [Starter ZIP with example files](https://github.com/mrgrumpypug/BrickOptimizer/releases/latest/download/BrickOptimizer-starter.zip) · [Walkthrough](START-HERE.md)
+**[Download the starter ZIP for set search](https://github.com/mrgrumpypug/BrickOptimizer/releases/latest/download/BrickOptimizer-starter.zip)** · [Offline HTML](https://github.com/mrgrumpypug/BrickOptimizer/releases/latest/download/BrickOptimizer.html) · [Walkthrough](START-HERE.md)
 
-Open `BrickOptimizer.html` in a recent Edge or Chrome browser. The app runs without an account, a server or a copy of Studio. The planner makes no network requests and never orders anything.
+## Look up a set
 
-![The sample rebuild with three donor sets, loose parts and shipping](docs/planner.png)
+1. Extract the ZIP. With [Node.js 24](https://nodejs.org/) or later installed, run **`BrickOptimizer.cmd`** on Windows. On other platforms run `node BrickOptimizer.server.cjs --open` in the extracted folder.
+2. Enter **75192** for the Ultimate Collector Series Millennium Falcon, or type another set number. Select **Home delivery** or **Pickup** in Czechia (CZK) and choose **Find set**. Use **BOM only** to skip seller requests.
+3. Switch between **Include original**, **Donors + loose** and **Loose only**. If the original is in stock, its delivered price sets the initial spending limit. Edit or remove that limit in **Plan settings**. A partial plan excludes every missing piece from its price.
+4. Open **Sources** to check the inventory version, stock dates and delivery assumptions. Choose **Save project** to keep an editable snapshot. **Appearance** follows the system by default, falls back to dark and lets you select Dark or Light.
+
+The [lookup guide](docs/lookup.md) describes the Czech shops, shipping rules, coverage and data sent during search. The planner works locally and never orders anything. No account or copy of Studio is required. To work entirely offline with your own files, open `BrickOptimizer.html` in a recent Edge or Chrome browser. The standalone HTML needs no installation.
+
+![BrickOptimizer in dark mode with the set search above the fictional Harbor Lighthouse plan](docs/planner-dark.png)
 
 ## A 285-piece rebuild
 
@@ -24,11 +31,11 @@ Expand a purchase to see which pieces it contributes. The allocation report trac
 
 1. **Import BOM** opens a parts list, a saved project, an LDraw model or a compatible Studio file. The [format guide](docs/inputs.md) covers CSV, TSV, Wanted List XML, LDR, MPD and readable IO archives.
 2. **Inventory** accepts individual pieces or multiple copies of a set you can dismantle.
-3. **Offers** lets you add a donor, match many local BOMs to one price sheet, join Rebrickable bulk inventories to quotes, or import loose prices. Enter finite stock, a seller and any flat shipping charge.
+3. **Offers** lets you add a donor, match many local BOMs to one price sheet, join Rebrickable bulk inventories to quotes, or import loose prices. Specify stock, condition, seller, shipping and any minimum order.
 4. **Plan settings** controls the sources, channels and permission to change hidden colors. Choose **BOM only** for a collection check without prices.
 5. **Export plan** produces shopping lists, build and shortfall BOMs, allocations, leftover counts, a printable sheet or a JSON result. **Save project** preserves editable inputs.
 
-The solver maximizes coverage with visible colors protected, then minimizes delivered cost. It charges one flat shipping fee per seller and channel. If stock cannot cover the target, the result is marked partial and the price excludes the missing pieces. Only the supplied offers are compared. Check real availability, condition, tax and order minimums before buying.
+The solver maximizes coverage within the selected limit, preserves visible colors and then minimizes delivered cost. It applies the shipping rate once per seller and channel, including a reduced or free rate above a qualifying subtotal. Its result covers only the loaded offers and modeled terms. Check the stock, set edition, condition, fees and packed weight with each seller.
 
 ## Inspect a model
 
@@ -44,11 +51,13 @@ Use Node.js 24 and the committed npm lockfile.
 npm ci
 npm run check
 npm run test:browser
+npm start
 node src/cli.ts examples/demo.json --flex --format orders
 ```
 
-The check runs type checking, tests, bundling and ZIP verification. It produces `dist/BrickOptimizer.html`, `dist/BrickOptimizer-starter.zip` and `dist/SHA256SUMS`. Browser tests default to installed Edge on Windows and Playwright Chromium elsewhere. For the latter, run `npx playwright install chromium` first. Set `BO_BROWSER=chrome` to test installed Chrome.
+The check runs type checking, tests, bundling and ZIP verification. It produces the app, launcher, local server, starter ZIP and `SHA256SUMS` in `dist`. The ZIP contains the runtime code and examples. Public catalogs and seller responses are downloaded on demand. Browser tests default to installed Edge on Windows and Playwright Chromium elsewhere. For the latter, run `npx playwright install chromium` first. Set `BO_BROWSER=chrome` to test installed Chrome.
 
+- [Set lookup, sellers, privacy and limitations](docs/lookup.md)
 - [Input formats, exports and command line](docs/inputs.md)
 - [Optimization model and architecture](docs/architecture.md)
 - [Studio compatibility investigation](docs/interoperability.md) and [LDraw reader](docs/ldraw.md)

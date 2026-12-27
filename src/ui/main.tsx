@@ -14,9 +14,20 @@ import {
   RefreshCw,
 } from 'lucide-preact'
 import type { Comparison } from '../core/plan.ts'
+import { pack, unpack } from '../core/workspace.ts'
 import { validateProject } from '../core/project.ts'
+import { Appearance, FindSet, connected } from './connected.tsx'
 import type { Project } from '../core/project.ts'
-import { examplePrices, art, demo, message, payload, saveProject, storageKey } from './shared.tsx'
+import {
+  examplePrices,
+  art,
+  demo,
+  message,
+  payload,
+  saveProject,
+  storageKey,
+  snapshot,
+} from './shared.tsx'
 import type { Controls, Editor, Page } from './shared.tsx'
 import { usePrintSheet } from './print.tsx'
 import { Planner } from './planner.tsx'
@@ -30,10 +41,10 @@ interface Workspace {
 }
 function initial(): Workspace {
   try {
-    const saved = localStorage.getItem(storageKey)
-    if (saved) {
-      const loaded = JSON.parse(saved)
-      const project = validateProject(loaded.project)
+    const saved = snapshot ? null : localStorage.getItem(storageKey)
+    if (saved || snapshot) {
+      const loaded = JSON.parse(saved || snapshot!)
+      const project = unpack(loaded)
       return { project, isDemo: examplePrices(project) }
     }
   } catch {
@@ -123,7 +134,9 @@ function usePlanner(project: Project) {
         ) : (
           <>
             <LoaderCircle class="spin" />
-            Calculating your plan…{' '}
+            {project.lookup
+              ? 'Comparing seller stock, shipping and rebuild routes…'
+              : 'Calculating your plan…'}{' '}
             <button
               onClick={() => {
                 sequence.current++
@@ -164,10 +177,7 @@ function App() {
   }
   function save(work: Workspace) {
     try {
-      localStorage.setItem(
-        storageKey,
-        JSON.stringify({ project: work.project, isDemo: work.isDemo }),
-      )
+      if (!snapshot) localStorage.setItem(storageKey, JSON.stringify(pack(work.project)))
       setState({ ...work, storageWarning: undefined })
     } catch {
       setState({
@@ -216,8 +226,9 @@ function App() {
             })}
           </nav>
           <div class="tools">
+            <Appearance />
             <button
-              class="icon subtle"
+              class="icon subtle help-btn"
               aria-label="Planner guide"
               title="Planner guide"
               onClick={() => show({ kind: 'guide' })}
@@ -241,6 +252,25 @@ function App() {
         </div>
       </header>
       <main class="shell">
+        {connected && page === 'Planner' && (
+          <FindSet
+            key={
+              project.lookup
+                ? [
+                    project.lookup.setNumber,
+                    project.lookup.inventoryVersion,
+                    project.lookup.delivery,
+                  ].join('/')
+                : 'initial'
+            }
+            c={controls}
+          />
+        )}
+        {snapshot && (
+          <p class="snapshot-note">
+            Offline snapshot · Changes last until you reload. Save a project copy to keep them.
+          </p>
+        )}
         {storageWarning && <p class="notice warn">{storageWarning}</p>}
         {page === 'Planner' ? (
           <Planner c={controls} result={result} state={status} />
@@ -253,8 +283,13 @@ function App() {
       <footer class="shell">
         <span>
           <LockKeyhole size={14} />
-          Local only · No uploads
+          {connected ? 'Local solver · Private inventory stays here' : 'Offline mode · No uploads'}
         </span>
+        {!connected && (
+          <button class="link" onClick={() => show({ kind: 'guide' })}>
+            How to look up a set
+          </button>
+        )}
         <button class="link" onClick={() => show({ kind: 'guide' })}>
           Guide & licenses
         </button>

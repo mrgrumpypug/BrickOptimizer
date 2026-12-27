@@ -1,5 +1,14 @@
 import type { Highs } from 'highs'
-import { count, itemKey, mergeRows, safe, sellerKey, validateProject } from './project.ts'
+import {
+  count,
+  itemKey,
+  mergeRows,
+  safe,
+  sellerKey,
+  validateProject,
+  sameContents,
+  shippingDue,
+} from './project.ts'
 import type { Item, Need, Offer, Project } from './project.ts'
 import { choose } from './solver.ts'
 
@@ -40,6 +49,9 @@ export interface Plan extends Summary {
   orders: Order[]
   allocations: Allocation[]
   shortfall: Need[]
+  /** Coverage before any spending limit, with the same enabled stock. */
+  maxAvailable: number
+  stockShortfall?: Item[]
   loose: Item[]
   leftovers: Item[]
   ownedRemaining: Item[]
@@ -48,6 +60,12 @@ export interface Comparison {
   plan: Plan
   looseOnly?: Summary
   exactOnly?: Summary
+  rebuild?: Summary
+  original?: { id: string; total: number; shipping: number; seller: string; url?: string }
+}
+
+export function originalSet(p: Project, o: Offer) {
+  return !!p.lookup && o.setNumber === p.lookup.setNumber && sameContents(p.target, o.items)
 }
 
 export function eligible(p: Project) {
@@ -55,14 +73,26 @@ export function eligible(p: Project) {
   if (s.inventoryOnly) return []
   const disabled = new Set(s.disabledChannels)
   return p.offers.filter(
-    (o) => o.stock && !disabled.has(o.channel) && (o.kind === 'set' ? s.useSets : s.useLoose),
+    (o) =>
+      o.stock &&
+      !disabled.has(o.channel) &&
+      (!s.newOnly || o.condition === 'new') &&
+      (o.kind === 'set' ? s.useSets && (s.includeOriginal || !originalSet(p, o)) : s.useLoose),
   )
 }
 
 function compute(highs: Highs, p: Project): Plan {
   const flexible = p.settings.allowHiddenColors
   const owned = p.settings.useOwned ? p.owned : []
-  const { selected, maxCovered, cost } = choose(highs, p.target, owned, eligible(p), flexible)
+  const { selected, maxCovered, maxAvailable, stockShortfall, cost } = choose(
+    highs,
+    p.target,
+    owned,
+    eligible(p),
+    flexible,
+    p.catalog === 'rebrickable',
+    p.settings.budget,
+  )
   const orders = new Map<string, Order>()
   const purchases = new Map<string, Purchase>()
   const loose: Item[] = []
@@ -79,7 +109,7 @@ function compute(highs: Highs, p: Project): Plan {
     const bin = { ...item, source }
     bins.push(bin)
     index(exact, itemKey(item), bin)
-    index(byPart, item.part, bin)
+    if (p.catalog !== 'rebrickable' || item.color !== '9999') index(byPart, item.part, bin)
   }
   for (const item of owned) deposit(item, null)
   for (const { offer, units } of selected) {
@@ -163,12 +193,21 @@ function compute(highs: Highs, p: Project): Plan {
   let subtotal = 0,
     shipping = 0
   for (const order of orders.values()) {
+    const { minimum } = order.purchases[0]
+    if (minimum && order.subtotal < minimum) throw new Error('Order is below the seller minimum.')
+    order.shipping = shippingDue(
+      { ...order.purchases[0], shipping: order.shipping },
+      order.subtotal,
+    )
     subtotal += order.subtotal
     shipping += order.shipping
   }
   const total = safe(subtotal + shipping)
   if (
     covered !== maxCovered ||
+    covered > maxAvailable ||
+    maxAvailable > required ||
+    (stockShortfall && count(stockShortfall) !== required - maxAvailable) ||
     required !== covered + missing ||
     total !== cost ||
     fromOwned + count(ownedRemaining) !== count(owned) ||
@@ -195,6 +234,8 @@ function compute(highs: Highs, p: Project): Plan {
     orders: Array.from(orders.values()),
     allocations,
     shortfall,
+    maxAvailable,
+    stockShortfall,
     loose: mergeRows(loose, p.catalog),
     leftovers: mergeRows(left, p.catalog),
     ownedRemaining,
@@ -205,15 +246,45 @@ export function optimize(highs: Highs, input: unknown): Plan {
   return compute(highs, validateProject(input))
 }
 
-export function compare(highs: Highs, input: unknown): Comparison {
+/** The worker can reuse solved routes when only the route selector changed.
+ * Comparing the whole normalized input avoids reusing results after any edit. */
+export interface RouteCache {
+  key?: string
+  plans: Map<string, Plan>
+}
+export function compare(highs: Highs, input: unknown, cache?: RouteCache): Comparison {
   const p = validateProject(input)
-  const plan = compute(highs, p)
+  if (cache) {
+    const key = p.lookup
+      ? JSON.stringify({
+          ...p,
+          settings: {
+            ...p.settings,
+            useSets: undefined,
+            useLoose: undefined,
+            includeOriginal: undefined,
+          },
+        })
+      : undefined
+    if (!key || cache.key !== key) cache.plans.clear()
+    cache.key = key
+  }
+  function calculate(settings: Project['settings']) {
+    const key = JSON.stringify([
+      settings.useSets,
+      settings.useLoose,
+      !!settings.includeOriginal,
+      settings.allowHiddenColors,
+    ])
+    if (cache?.key && cache.plans.has(key)) return cache.plans.get(key)!
+    const plan = compute(highs, { ...p, settings })
+    if (cache?.key) cache.plans.set(key, plan)
+    return plan
+  }
+  const plan = calculate(p.settings)
   const result: Comparison = { plan }
   const scenario = (settings: Partial<Project['settings']>): Summary => {
-    const { required, covered, missing, total } = compute(highs, {
-      ...p,
-      settings: { ...p.settings, ...settings },
-    })
+    const { required, covered, missing, total } = calculate({ ...p.settings, ...settings })
     return { required, covered, missing, total }
   }
   if (
@@ -222,7 +293,25 @@ export function compare(highs: Highs, input: unknown): Comparison {
     p.settings.useSets &&
     eligible(p).some((o) => o.kind === 'loose')
   ) {
-    result.looseOnly = scenario({ useSets: false })
+    result.looseOnly = scenario({ useSets: false, includeOriginal: false })
+  }
+  if (p.lookup && !p.settings.inventoryOnly) {
+    for (const o of p.offers) {
+      if (
+        !originalSet(p, o) ||
+        !o.stock ||
+        p.settings.disabledChannels.includes(o.channel) ||
+        (p.settings.newOnly && o.condition !== 'new') ||
+        o.price < (o.minimum || 0)
+      )
+        continue
+      const shipping = shippingDue(o, o.price)
+      const total = safe(o.price + shipping)
+      if (!result.original || result.original.total > total)
+        result.original = { id: o.id, seller: o.seller, shipping, total, url: o.url }
+    }
+    if (p.settings.useSets && p.settings.useLoose && p.settings.includeOriginal && result.original)
+      result.rebuild = scenario({ includeOriginal: false })
   }
   if (p.settings.allowHiddenColors && p.target.some((row) => row.hidden)) {
     result.exactOnly = scenario({ allowHiddenColors: false })

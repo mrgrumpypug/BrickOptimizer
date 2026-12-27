@@ -15,8 +15,14 @@ export function buildBill(p: Project, plan: Plan): Item[] {
 }
 
 export function remainingBill(p: Project, plan: Plan): Item[] {
+  const loose = new Set(
+    plan.orders.flatMap((o) => o.purchases.filter((x) => x.kind === 'loose').map((x) => x.id)),
+  )
+  const used = plan.allocations
+    .filter((x) => x.source !== null && loose.has(x.source))
+    .map((x) => ({ part: x.part, color: x.actualColor, qty: x.qty }))
   return mergeRows(
-    [...plan.loose, ...plan.shortfall.map(({ part, color, qty }) => ({ part, color, qty }))],
+    [...used, ...plan.shortfall.map(({ part, color, qty }) => ({ part, color, qty }))],
     p.catalog,
   )
 }
@@ -49,6 +55,31 @@ export function allocationCSV(p: Project, plan: Plan) {
   )
 }
 
+/** Ready for manual checking at sellers that accept Rebrickable CSV files.
+ * Keep new and used lines separate. No order placement or remote uploads. */
+export function looseCSV(p: Project, plan: Plan, seller?: string) {
+  if (p.catalog !== 'rebrickable') throw new Error('Use a Rebrickable project for this export.')
+  const offers = new Map(p.offers.map((x) => [x.id, x]))
+  return csv(
+    ['Part', 'Color', 'Quantity', 'Condition'],
+    plan.orders
+      .filter((o) => !seller || o.seller === seller)
+      .flatMap((o) =>
+        o.purchases
+          .filter((x) => x.kind === 'loose')
+          .map((x) => {
+            const row = offers.get(x.id)!.items[0]
+            return [
+              row.part,
+              row.color,
+              x.units,
+              x.condition === 'new' ? 'N' : x.condition === 'used' ? 'U' : '',
+            ]
+          }),
+      ),
+  )
+}
+
 export function purchaseCSV(p: Project, plan: Plan) {
   const offers = new Map(p.offers.map((o) => [o.id, o]))
   return csv(
@@ -70,6 +101,8 @@ export function purchaseCSV(p: Project, plan: Plan) {
       'shipping_once',
       'pieces_used',
       'pieces_received',
+      'condition',
+      'url',
     ],
     plan.orders.flatMap((order) =>
       order.purchases.map((purchase, i) => {
@@ -92,6 +125,8 @@ export function purchaseCSV(p: Project, plan: Plan) {
           decimal(i === 0 ? order.shipping : 0),
           purchase.used,
           purchase.pieces,
+          purchase.condition || '',
+          purchase.url || '',
         ]
       }),
     ),

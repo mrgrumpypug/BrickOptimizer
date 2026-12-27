@@ -3,7 +3,18 @@ import { readFile } from 'node:fs/promises'
 import { basename, extname } from 'node:path'
 import { parseArgs } from 'node:util'
 import init from 'highs'
-import { catalogs, currencies, defaults, validateProject } from './core/project.ts'
+import { normalizeSet } from './core/lookup.ts'
+import { pack } from './core/workspace.ts'
+import { reader } from './live/remote.ts'
+import { search } from './live/search.ts'
+import {
+  catalogs,
+  currencies,
+  defaults,
+  validateProject,
+  money,
+  numberField,
+} from './core/project.ts'
 import type { Catalog, Currency, Project } from './core/project.ts'
 import { compare } from './core/plan.ts'
 import { matchDonors } from './formats/donors.ts'
@@ -11,16 +22,23 @@ import { matchCatalog } from './formats/catalog.ts'
 import { importBill, decode } from './formats/import.ts'
 import { billCSV, parseOffers } from './formats/tables.ts'
 import { wantedXML } from './formats/wanted.ts'
-import { allocationCSV, buildBill, purchaseCSV, remainingBill } from './formats/report.ts'
+import { allocationCSV, buildBill, looseCSV, purchaseCSV, remainingBill } from './formats/report.ts'
 
 const help = [
   'BrickOptimizer · local sourcing planner',
   '',
   'node src/cli.ts examples/demo.json',
+  'node src/cli.ts --set 75192 --delivery home --rebuild --format orders',
   'node src/cli.ts target.csv --owned owned.csv --offers offers.csv --currency EUR',
   'node src/cli.ts design.io --inventory-only --format remaining',
   '',
   'Input       Project JSON or target CSV, TSV, Wanted List XML, LDR, MPD or readable IO',
+  '--set       Public catalog number. Uses Czech pricing and delivery unless --inventory-only.',
+  '--delivery  home (default) or pickup, only with --set',
+  '--version   Inventory version with --set (default newest)',
+  '--rebuild   Exclude the complete original set from a catalog lookup',
+  '--new-only  Exclude used and unspecified condition',
+  '--budget    Maximum delivered spend in decimal currency, or unlimited',
   '--catalog   custom, ldraw, bricklink or rebrickable for generic CSV input',
   '--currency  Two-decimal currency for a new project (default EUR)',
   '--owned     A matching parts list to use as the collection',
@@ -32,7 +50,7 @@ const help = [
   '--flex      Allow alternate colors for hidden quantities',
   '--strict    Require exact colors',
   '--inventory-only, --no-sets, --no-loose, --no-owned',
-  '--format    json (default), project, orders, allocation, build, remaining, missing, xml',
+  '--format    json (default), project, snapshot, orders, allocation, build, remaining, missing, unavailable, loose, xml',
   '',
   'Only JSON and project output retain every input or plan field. CSV amounts use decimal currency.',
   'Remaining includes loose purchases and missing pieces. XML requires BrickLink IDs.',
@@ -41,6 +59,12 @@ const help = [
 async function run() {
   const { positionals, values: v } = parseArgs({
     options: {
+      set: { type: 'string' },
+      delivery: { type: 'string' },
+      version: { type: 'string' },
+      budget: { type: 'string' },
+      rebuild: { type: 'boolean' },
+      'new-only': { type: 'boolean' },
       catalog: { type: 'string' },
       currency: { type: 'string' },
       owned: { type: 'string' },
@@ -65,11 +89,38 @@ async function run() {
     console.log(help)
     return
   }
-  if (positionals.length !== 1) throw new Error(help)
+  if (positionals.length !== (v.set === undefined ? 1 : 0)) throw new Error(help)
+  if (v.set === undefined && (v.version !== undefined || v.delivery !== undefined))
+    throw new Error('Use --delivery and --version with --set.')
   const [file] = positionals
-  const buffer = await readFile(file)
   let project: Project
-  if (extname(file).toLowerCase() === '.json') {
+  if (v.set !== undefined) {
+    if (v.catalog || v.currency) throw new Error('Set search uses Rebrickable and CZK.')
+    const delivery = v.delivery ?? 'home'
+    if (delivery !== 'home' && delivery !== 'pickup') throw new Error('Choose home or pickup.')
+    const controller = new AbortController()
+    try {
+      project = await search(
+        {
+          set: normalizeSet(v.set),
+          delivery: v['inventory-only'] ? 'inventory' : delivery,
+          version:
+            v.version === undefined ? undefined : numberField(v.version, 'inventory version', 1),
+        },
+        reader('dist/.brick-cache', controller.signal),
+        controller.signal,
+        (msg) => console.error(msg),
+      )
+      for (const warn of project.lookup!.warnings) console.error(warn)
+      if (project.settings.budget !== undefined && v.budget === undefined)
+        console.error(
+          'Using the complete-set price as the spending limit. Use --budget unlimited to remove it.',
+        )
+    } finally {
+      controller.abort()
+    }
+  } else if (extname(file).toLowerCase() === '.json') {
+    const buffer = await readFile(file)
     if (v.catalog || v.currency)
       throw new Error('Project files already declare their own currency and catalog.')
     project = validateProject(JSON.parse(buffer.toString('utf8').replace(/^\uFEFF/, '')))
@@ -78,7 +129,7 @@ async function run() {
     const currency = (v.currency || 'EUR') as Currency
     if (!catalogs.includes(fallback) || !currencies.includes(currency))
       throw new Error('Unsupported catalog or currency.')
-    const bill = await importBill(file, buffer, fallback)
+    const bill = await importBill(file, await readFile(file), fallback)
     if (v.catalog && bill.catalog !== fallback)
       throw new Error('The target file uses ' + bill.catalog + ' IDs.')
     bill.notes.forEach((x) => console.error(x))
@@ -139,6 +190,13 @@ async function run() {
   }
   if (v.flex && v.strict) throw new Error('Choose either --strict or --flex.')
   const s = project.settings
+  if (v.rebuild) {
+    if (!project.lookup) throw new Error('Use --rebuild with --set or a saved lookup.')
+    s.includeOriginal = false
+  }
+  if (v['new-only']) s.newOnly = true
+  if (v.budget === 'unlimited') delete s.budget
+  else if (v.budget !== undefined) s.budget = money(v.budget)
   if (v.flex || v.strict) s.allowHiddenColors = !!v.flex
   if (v['inventory-only']) s.inventoryOnly = true
   if (v['no-sets']) s.useSets = false
@@ -151,6 +209,18 @@ async function run() {
   }
   project = validateProject(project)
   if (v.format === 'project') return console.log(JSON.stringify(project, null, 2))
+  if (v.format === 'snapshot') {
+    const html = await readFile(new URL('../dist/BrickOptimizer.html', import.meta.url), 'utf8')
+    const data = JSON.stringify(pack(project)).replaceAll('<', '\\u003c')
+    const marker = '<div id="app"></div>'
+    if (!html.includes(marker)) throw new Error('Rebuild the offline application before exporting.')
+    return process.stdout.write(
+      html.replace(
+        marker,
+        () => marker + '<script type="application/json" id="snapshot">' + data + '</script>',
+      ),
+    )
+  }
   const result = compare(await init(), project)
   const p = result.plan
   if (p.missing)
@@ -170,6 +240,12 @@ async function run() {
       return process.stdout.write(billCSV(remainingBill(project, p), project.catalog))
     case 'missing':
       return process.stdout.write(billCSV(p.shortfall, project.catalog))
+    case 'unavailable':
+      if (!p.stockShortfall)
+        throw new Error('Use --strict for an exact list of unavailable colors.')
+      return process.stdout.write(billCSV(p.stockShortfall, project.catalog))
+    case 'loose':
+      return process.stdout.write(looseCSV(project, p))
     case 'xml':
       return process.stdout.write(wantedXML(remainingBill(project, p), project.catalog))
     default:

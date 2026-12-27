@@ -1,3 +1,5 @@
+import { deliveries, normalizeSet, storeLink, storeIds } from './lookup.ts'
+import type { Lookup } from './lookup.ts'
 import { readAssembly, modelText } from '../formats/ldraw.ts'
 
 export const catalogs = ['custom', 'bricklink', 'ldraw', 'rebrickable'] as const
@@ -49,6 +51,12 @@ export interface Offer {
   /** Prices and shipping are integers in hundredths of the project currency. */
   price: number
   shipping: number
+  /** Optional minimum and first subtotal that qualifies for reduced shipping. */
+  minimum?: number
+  threshold?: number
+  reducedShipping?: number
+  condition?: 'new' | 'used'
+  url?: string
   stock: number
   items: Item[]
 }
@@ -57,6 +65,9 @@ export interface Settings {
   useOwned: boolean
   useSets: boolean
   useLoose: boolean
+  newOnly?: boolean
+  includeOriginal?: boolean
+  budget?: number
   allowHiddenColors: boolean
   inventoryOnly: boolean
   disabledChannels: string[]
@@ -68,6 +79,7 @@ export interface Project {
   currency: Currency
   catalog: Catalog
   target: Need[]
+  lookup?: Lookup
   /** Anonymous original LDraw graph. Never synthesize geometry from a BOM. */
   model?: string
   owned: Item[]
@@ -136,7 +148,7 @@ function checkCatalog(part: string, color: string, catalog: Catalog) {
         ' needs a specific positive BrickLink color ID. Resolve any-color entries first.',
     )
   }
-  if (catalog === 'rebrickable' && (!/^(0|[1-9]\d*)$/.test(color) || color === '9999')) {
+  if (catalog === 'rebrickable' && !/^(0|[1-9]\d*)$/.test(color)) {
     throw new Error('Part ' + part + ' needs a known Rebrickable color ID.')
   }
   if (
@@ -163,6 +175,8 @@ export function mergeRows(rows: readonly Need[], catalog: Catalog, target = fals
     const hidden = row.hidden === undefined ? 0 : integer(row.hidden, prefix + 'hidden quantity')
     if (hidden > qty)
       throw new Error('The hidden count cannot exceed the quantity of ' + part + '.')
+    if (hidden && catalog === 'rebrickable' && color === '9999')
+      throw new Error('Uncolored catalog entries cannot use substitutions.')
     if (hidden && !target) throw new Error('Only target pieces can be marked hidden.')
     const key = itemKey({ part, color })
     const dest = merged.get(key) || { part, color, qty: 0 }
@@ -195,7 +209,7 @@ function flag(value: unknown, label: string) {
 
 export function validateOffers(input: unknown, catalog: Catalog): Offer[] {
   const ids = new Set<string>()
-  const shipping = new Map<string, number>()
+  const shipping = new Map<string, string>()
   let total = 0,
     pieces = 0
   return array(input, 'offers').map((raw, i) => {
@@ -215,6 +229,16 @@ export function validateOffers(input: unknown, catalog: Catalog): Offer[] {
       stock: integer(v.stock, 'Stock for ' + id),
       items: mergeRows(array(v.items, 'parts for ' + id), catalog),
     }
+    if (v.minimum !== undefined) offer.minimum = integer(v.minimum, 'Minimum order', 1)
+    if (v.threshold !== undefined) offer.threshold = integer(v.threshold, 'Shipping threshold', 1)
+    if (v.reducedShipping !== undefined) {
+      offer.reducedShipping = integer(v.reducedShipping, 'Discounted shipping')
+      if (!offer.threshold || offer.reducedShipping > offer.shipping)
+        throw new Error('Reduced shipping needs a threshold and cannot exceed standard shipping.')
+    }
+    if (v.url !== undefined) offer.url = storeLink(v.url)
+    if (v.condition !== undefined)
+      offer.condition = choice(v.condition, ['new', 'used'] as const, 'condition')
     if (v.setNumber !== undefined) {
       if (offer.kind !== 'set') throw new Error('Only donor sets can have a set number.')
       offer.setNumber = nameField(v.setNumber, 'set number')
@@ -230,14 +254,32 @@ export function validateOffers(input: unknown, catalog: Catalog): Offer[] {
       )
     }
     const key = sellerKey(offer)
-    if (shipping.has(key) && shipping.get(key) !== offer.shipping) {
-      throw new Error('Use one shipping fee for ' + offer.seller + ' on ' + offer.channel + '.')
+    const rates = [offer.shipping, offer.minimum, offer.threshold, offer.reducedShipping || 0].join(
+      '/',
+    )
+    if (shipping.has(key) && shipping.get(key) !== rates) {
+      throw new Error(
+        'Use one shipping fee and threshold policy for ' +
+          offer.seller +
+          ' on ' +
+          offer.channel +
+          '.',
+      )
     }
     total = safe(total + (shipping.has(key) ? 0 : offer.shipping) + offer.price * offer.stock)
     pieces = safe(pieces + count(offer.items) * offer.stock)
-    shipping.set(key, offer.shipping)
+    shipping.set(key, rates)
     return offer
   })
+}
+
+export function shippingDue(
+  terms: Pick<Offer, 'shipping' | 'threshold' | 'reducedShipping'>,
+  subtotal: number,
+) {
+  return terms.threshold && subtotal >= terms.threshold
+    ? terms.reducedShipping || 0
+    : terms.shipping
 }
 
 export function sameContents(a: Item[], b: Item[]) {
@@ -249,8 +291,54 @@ export function sameContents(a: Item[], b: Item[]) {
 /** A manual inventory edit cannot imply a placement change. */
 export function editBill(p: Project, where: 'target' | 'owned', rows: Need[]): Project {
   const result = { ...p, [where]: rows }
-  if (where === 'target' && !sameContents(p.target, rows)) delete result.model
+  if (where === 'target' && !sameContents(p.target, rows)) {
+    delete result.model
+    delete result.lookup
+  }
   return result
+}
+
+function readLookup(input: unknown): Lookup {
+  const x = record(input, 'catalog information')
+  const labels = (value: unknown) => nameField(value, 'catalog label')
+  const versions = array(x.versions, 'inventory versions').map((v) => integer(v, 'version', 1))
+  const inventoryVersion = integer(x.inventoryVersion, 'inventory version', 1)
+  if (!versions.includes(inventoryVersion)) throw new Error('Invalid inventory version.')
+  const names = Object.fromEntries(
+    Object.entries(record(x.names, 'part names')).map(([id, name]) => [id, labels(name)]),
+  )
+  const colors: Lookup['colors'] = Object.fromEntries(
+    Object.entries(record(x.colors, 'color labels')).map(([id, pair]) => {
+      const [label, hex] = array(pair, 'color name and swatch')
+      if (typeof hex !== 'string' || !/^#[a-f0-9]{6}$/i.test(hex))
+        throw new Error('Invalid color swatch.')
+      return [id, [labels(label), hex]]
+    }),
+  )
+  return {
+    setNumber: normalizeSet(labels(x.setNumber)),
+    inventoryVersion,
+    versions,
+    delivery: choice(x.delivery, deliveries, 'delivery method'),
+    declared: integer(x.declared, 'catalog size'),
+    spares: integer(x.spares, 'spare count'),
+    figures: integer(x.figures, 'figure count'),
+    scanned: integer(x.scanned, 'sets checked'),
+    names,
+    colors,
+    warnings: array(x.warnings, 'lookup notices').map(labels),
+    sources: array(x.sources, 'sources').map((raw) => {
+      const s = record(raw, 'source')
+      const at = labels(s.at)
+      if (!Number.isFinite(Date.parse(at))) throw new Error('Invalid price timestamp.')
+      return {
+        provider: choice(s.provider, storeIds, 'price source'),
+        at,
+        detail: labels(s.detail),
+        ...(s.url ? { url: storeLink(s.url) } : {}),
+      }
+    }),
+  }
 }
 
 /** Normalize at each trust boundary, including imported, restored and command-line projects. */
@@ -274,6 +362,11 @@ export function validateProject(raw: unknown): Project {
     useOwned: flag(s.useOwned, 'collection'),
     useSets: flag(s.useSets, 'sets'),
     useLoose: flag(s.useLoose, 'loose parts'),
+    ...(s.budget !== undefined ? { budget: integer(s.budget, 'Spending limit') } : {}),
+    ...(s.newOnly !== undefined ? { newOnly: flag(s.newOnly, 'new condition') } : {}),
+    ...(s.includeOriginal !== undefined
+      ? { includeOriginal: flag(s.includeOriginal, 'original set') }
+      : {}),
     allowHiddenColors: flag(s.allowHiddenColors, 'color changes'),
     inventoryOnly: flag(s.inventoryOnly, 'inventory only'),
     disabledChannels: [
@@ -282,8 +375,11 @@ export function validateProject(raw: unknown): Project {
       ),
     ],
   }
+  if (p.lookup !== undefined && (catalog !== 'rebrickable' || p.currency !== 'CZK'))
+    throw new Error('A connected lookup requires the Rebrickable catalog and CZK.')
   return {
     version: 1,
+    ...(p.lookup !== undefined ? { lookup: readLookup(p.lookup) } : {}),
     name: nameField(p.name, 'model name'),
     currency: choice(p.currency, currencies, 'currency'),
     catalog,

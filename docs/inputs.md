@@ -1,8 +1,8 @@
 # Bring your own parts and prices
 
-Start with **Import BOM**. A bill of materials, or BOM, lists each required part, its color and how many you need. A catalog tells BrickOptimizer which ID system those numbers belong to.
+For a set number, use [connected search](lookup.md). For local files, start with **Import BOM**. A bill of materials, or BOM, lists each required part, its color and how many you need. A catalog tells BrickOptimizer which ID system those numbers belong to.
 
-Choose the project currency before opening a new build. Keep tax-inclusive prices in that currency. There is no exchange rate lookup, price scraping, checkout, or automatic stock check. Quoted stock is treated as simultaneously available. Avoid entering the same physical supply twice.
+Choose the project currency before opening a new build. Keep tax-inclusive prices in that currency. File imports never fetch prices or convert currencies. Quoted stock is treated as simultaneously available. Avoid entering the same physical supply twice.
 
 ## Parts lists
 
@@ -19,6 +19,7 @@ This example uses the **Custom** catalog. Two blue 1×1 pieces must stay blue. F
 - `qty` or `quantity` must be a positive whole number. Duplicate part and color rows add together.
 - `hidden` is an optional quantity from zero through the required count. Hidden flags are used only on the target.
 - An optional `catalog` column declares `custom`, `bricklink`, `ldraw` or `rebrickable`. Keep one catalog throughout the project. Text IDs are trimmed. LDraw part IDs are lowercased and a trailing `.dat` is removed.
+- Rebrickable color `0` is black. Color `9999` is a literal uncolored entry. It matches only the same part with the same ID and cannot be marked hidden. Resolve unknown colors before importing.
 - In **Inventory**, you can multiply the quantities by the number of copies of an owned set. Leave out pieces you do not want to dismantle. Inventory is pooled, so keep a separate record of which sets you would be taking apart.
 
 | Format | What to provide |
@@ -46,7 +47,17 @@ part,color,price,stock,channel,seller,shipping
 
 A loose price buys **one** piece. The `stock` column tells the planner how many units are available. Stock zero excludes the listing. Prices and shipping must be nonnegative amounts with at most two decimals. A zero price must be explicit. The optional `currency` column must match the project. Decimal comma values need quoting in comma-delimited CSV.
 
-Use the same channel, seller spelling and shipping fee on every line for that shop. Missing shipping defaults to zero. Missing channel defaults to Local and missing seller defaults to the channel. Distinct sellers need distinct names or their shipping will be pooled. Seller minimums, tiered shipping, bulk lots, payment fees, pick fees, discounts and condition are outside this model. If they matter, adjust your inputs or compare scenarios separately.
+Use the same channel, seller spelling and shipping fee on every line for that shop. Missing shipping defaults to zero. Missing channel defaults to Local and missing seller defaults to the channel. Distinct sellers need distinct names or their shipping will be pooled. Optional columns in a loose or combined market table are listed below.
+
+| Column | Meaning |
+| --- | --- |
+| `minimum` | Minimum merchandise subtotal for this seller, before shipping. |
+| `threshold` | First qualifying merchandise subtotal for reduced shipping. |
+| `reduced_shipping` | Rate at or above the threshold, default zero. Cannot exceed standard shipping. |
+| `condition` | `new`, `used` or empty. The new-only filter excludes both used and unknown conditions. |
+| `url` | Optional HTTPS listing link on a supported shop host. Omit for custom sellers. |
+
+Repeat the same minimum and shipping terms on every listing for a seller and channel. For example, `shipping=89`, `threshold=1500` and `reduced_shipping=39` charge 39 at a subtotal of 1500 and 89 below it. A store minimum or a lower shipping rate can make extra units economical. Check **Leftovers** to see unused units. Account for other costs such as payment fees, pick fees or bulk lots separately.
 
 ## Multiple donor BOMs
 
@@ -78,26 +89,28 @@ With the Custom target above and no inventory, the exact plan is one S1 kit and 
 
 ## Rebrickable bulk inventories
 
-Start with a Rebrickable target. Under **Offers**, choose **Match donor prices to bulk inventories**. Select your local `inventories.csv` and `inventory_parts.csv` files, optionally gzip compressed, plus a small uncompressed CSV or TSV of offers. Use [the Rebrickable downloads page](https://rebrickable.com/downloads/) for catalog access and terms. No bulk dataset or price service is included here.
+Start with a Rebrickable target. Under **Offers**, choose **Match donor prices to bulk inventories**. Select your local `inventories.csv` and `inventory_parts.csv` files, optionally gzip compressed, plus a small uncompressed CSV or TSV of offers. Use [the Rebrickable downloads page](https://rebrickable.com/downloads/) for catalog access and terms. This import uses only the files you select.
 
 ```csv
 set_num,version,id,name,channel,seller,price,stock,shipping,currency
 demo-1,2,D1,Demonstrator,Local,Town,9.50,2,0,EUR
 ```
 
-Replace the fictional number with the full set number including its suffix. Version defaults to 1. The streaming join reads direct, non-spare records from the requested inventory. It excludes figures and nested sets held in separate tables. Check for these and add reviewed contents through the individual BOM workflow when necessary. Only ordinary one-record-per-line UTF-8 bulk exports are supported.
+Replace the fictional number with the full set number including its suffix. Version defaults to 1. The streaming join reads direct, non-spare records from the requested inventory. It excludes figures and nested sets held in separate tables. Check for these and add reviewed contents through the individual BOM workflow when necessary. Connected lookup expands those references automatically. Only ordinary one-record-per-line UTF-8 bulk exports are supported.
 
 ## Results and export
 
 | Export | Includes |
 | --- | --- |
 | Shopping list | Seller, channel, listing, set number, quantities, units, line amounts and one shipping charge on the first row of each order. Add line totals and shipping. |
+| Loose shopping list | Purchased loose units in Rebrickable CSV with condition, including any extras. |
 | Remaining parts | Loose purchases plus every still-missing piece after donors and owned stock. |
 | BrickLink Wanted List | Remaining parts as XML, only for compatible BrickLink projects. Review before uploading anywhere. |
 | Build BOM | All required pieces in the proposed colors. Unresolved slots stay in their requested colors. |
 | Part allocation | Requested and actual color, quantity, owned or listing source and unmet demand. |
 | Missing only | Just the shortfall. No price is assumed for these pieces. |
-| Leftovers | Unused purchased pieces, with no resale credit. |
+| Unavailable at any budget | In an exact-color plan with both budget and stock shortfalls, only the quantities still missing after lifting the limit. |
+| Leftovers | Unused purchased pieces, including any extra loose units, with no resale credit. |
 | Detailed plan | JSON report including remaining inventory and the full result. Monetary fields are integer hundredths. |
 | Original placements | Normalized MPD from **View 3D**, available when the target has geometry. Original colors, no inferred placement changes or camera metadata. |
 
@@ -108,6 +121,14 @@ Use **Save project** for a round trip, particularly for identifiers beginning wi
 Use Node 24 after installing the locked dependencies. Output goes to stdout. Import notes, partial-plan warnings and errors go to stderr. Partial plans are valid results with `status: "partial"`. Failed imports and failed optimizations exit nonzero.
 
 ```sh
+node src/cli.ts --set 75192 --delivery home --format project > falcon.brick.json
+node src/cli.ts falcon.brick.json --rebuild --format orders
+node src/cli.ts falcon.brick.json --rebuild --strict --format unavailable
+node src/cli.ts falcon.brick.json --rebuild --format loose
+node src/cli.ts falcon.brick.json --rebuild --budget unlimited --format missing
+node src/cli.ts --set 75192 --delivery pickup --new-only --budget 15000
+node src/cli.ts --set 75192 --version 1 --inventory-only --format build
+node src/cli.ts falcon.brick.json --format snapshot > falcon.local.html
 node src/cli.ts examples/demo.json
 node src/cli.ts examples/demo.json --flex --format allocation
 node src/cli.ts examples/demo.json --exclude "Marketplace" --no-sets
@@ -116,5 +137,7 @@ node src/cli.ts examples/harbor-light.ldr --owned examples/owned.csv --offers ex
 node src/cli.ts target.csv --catalog rebrickable --currency EUR --set-prices quotes.csv --inventories inventories.csv.gz --inventory-parts inventory_parts.csv.gz
 node src/cli.ts --help
 ```
+
+Use `--set` instead of a filename for Czech pricing with Rebrickable IDs. `--rebuild` excludes the entire original kit. `--no-sets` restricts purchases to loose parts. Omit `--budget` on a fresh lookup to use the whole-set price when available. `--budget unlimited` removes the limit. The `snapshot` format requires a prior `npm run build` and writes an offline HTML copy with the project embedded. Keep this file and saved projects private. Use UTF-8 output redirection.
 
 `--offers` replaces a saved offer list. `--set-prices` adds matched donors. `--inventory-only` skips purchases. Use `--format project` for input JSON and `--format json` for the computed plan and comparisons.

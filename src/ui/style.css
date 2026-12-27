@@ -1,24 +1,35 @@
 :root {
+  color-scheme: dark;
   font-family: 'DM Sans', system-ui, sans-serif;
-  color: #20242a;
-  background: #f5f6f7;
-  --ink: #1f242a;
-  --sub: #626b75;
-  --muted: #68717c;
-  --line: #e4e6e9;
-  --soft: #f5f6f7;
-  --edge: #dcdee2;
-  --white: #fff;
-  --orange: #f65e20;
-  --ember: #b33508;
-  --pine: #09704a;
-  --shadow: 0 2px 3px #16203003, 0 1px 2px #16203004;
+  color: light-dark(#20242a, #e9edf3);
+  background: light-dark(#f5f6f7, #101318);
+  --ink: light-dark(#1f242a, #f4f6fa);
+  --sub: light-dark(#626b75, #b4becb);
+  --muted: light-dark(#68717c, #a2aebe);
+  --line: light-dark(#e4e6e9, #303742);
+  --soft: light-dark(#f5f6f7, #101318);
+  --edge: light-dark(#dcdee2, #404a57);
+  --surface: light-dark(#fff, #191e25);
+  --hover: light-dark(#f6f7f8, #242b34);
+  --tint: light-dark(#fff3eb, #39271f);
+  --orange: light-dark(#f65e20, #ff7a42);
+  --ember: light-dark(#b33508, #ff905e);
+  --pine: light-dark(#09704a, #73d6a8);
+  --shadow: 0 2px 3px light-dark(#16203003, #00000021), 0 1px 2px light-dark(#16203004, #00000022);
   font-size: 14px;
   line-height: 1.45;
   font-weight: 470;
   font-synthesis: none;
   font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
+}
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme='dark']) {
+    color-scheme: light;
+  }
 }
 * {
   box-sizing: border-box;
@@ -53,7 +64,7 @@ button {
   min-height: 39px;
   padding: 8px 15px;
   border: 1px solid var(--edge);
-  background: white;
+  background: var(--surface);
   border-radius: 9px;
   white-space: nowrap;
   cursor: pointer;
@@ -82,14 +93,14 @@ button:disabled {
   cursor: default;
 }
 button:hover:not(:disabled) {
-  background: #f6f7f8;
-  border-color: #cdd1d6;
+  background: light-dark(#f6f7f8, #262e38);
+  border-color: light-dark(#cdd1d6, #56606e);
 }
 button:active:not(:disabled) {
-  background: #edf0f3;
+  background: light-dark(#edf0f3, #303946);
 }
 :focus-visible {
-  outline: 3px solid #197cca;
+  outline: 3px solid light-dark(#197cca, #70bcff);
   outline-offset: 3px;
 }
 button.primary {
@@ -105,13 +116,13 @@ button.primary:hover:not(:disabled) {
   border-color: #bf3504;
 }
 button.dark {
-  color: white;
+  color: light-dark(white, #13171d);
   background: var(--ink);
   border-color: var(--ink);
 }
 button.dark:hover {
-  background: #363e46;
-  border-color: #363e46;
+  background: light-dark(#363e46, #d6dde4);
+  border-color: light-dark(#363e46, #d6dde4);
 }
 button.subtle,
 button.link,
@@ -140,7 +151,7 @@ button.link svg {
   stroke-width: 2;
 }
 button.link:hover:not(:disabled) {
-  color: #8e2300;
+  color: light-dark(#8e2300, #ffb698);
   background: transparent;
   text-decoration: underline;
   text-underline-offset: 4px;
@@ -151,19 +162,19 @@ button.icon {
   padding: 0;
 }
 button.subtle {
-  color: #626b75;
+  color: light-dark(#626b75, #b4becb);
 }
 button.subtle:hover:not(:disabled) {
-  background: #f2f3f5;
+  background: light-dark(#f2f3f5, #2a333e);
   border-color: transparent;
   color: var(--ink);
 }
 button.danger-text:hover:not(:disabled) {
-  color: #ac230c;
-  background: #fff2ef;
+  color: light-dark(#ac230c, #ff967f);
+  background: light-dark(#fff2ef, #48271f);
 }
 button.brand {
-  color: #191d21;
+  color: light-dark(#191d21, #fff);
   font-size: 21px;
   font-weight: 820;
   letter-spacing: -1px;
@@ -229,8 +240,8 @@ input[type='checkbox'] {
   margin-inline: auto;
 }
 .topbar {
-  background: white;
-  border-bottom: 1px solid #e1e4e7;
+  background: var(--surface);
+  border-bottom: 1px solid light-dark(#e1e4e7, #303741);
 }
 .topbar .shell {
   display: flex;
@@ -292,7 +303,7 @@ nav button[aria-current] {
   font-weight: 700;
 }
 nav button[aria-current] svg {
-  color: #dd490e;
+  color: light-dark(#dd490e, #ff814c);
   stroke-width: 2.1;
 }
 nav button[aria-current]::after {
@@ -324,7 +335,7 @@ main.shell {
   padding-top: 30px;
 }
 .card {
-  background: white;
+  background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 17px;
   box-shadow: var(--shadow);
@@ -342,8 +353,8 @@ button.view-model {
   gap: 5px;
   font-size: 12px;
   border-radius: 8px;
-  box-shadow: 0 2px 6px #17263812;
-  background: #ffffffed;
+  box-shadow: 0 2px 6px light-dark(#17263812, #0000002b);
+  background: light-dark(#ffffffed, #1c242eee);
 }
 button.view-model svg {
   width: 15px;
@@ -362,7 +373,12 @@ button.view-model svg {
   display: grid;
   place-items: center;
   align-self: stretch;
-  background: radial-gradient(ellipse at 40% 60%, #eceff2 0%, #f7f8fa 55%, #fff 88%);
+  background: radial-gradient(
+    ellipse at 40% 60%,
+    light-dark(#eceff2, #313a46) 0%,
+    light-dark(#f7f8fa, #202630) 55%,
+    var(--surface) 88%
+  );
 }
 .hero-art::before,
 .hero-art::after {
@@ -372,13 +388,13 @@ button.view-model svg {
   z-index: -1;
 }
 .hero-art::before {
-  background-image: radial-gradient(#87919d55 0.8px, transparent 1px);
+  background-image: radial-gradient(light-dark(#87919d55, #bac7d443) 0.8px, transparent 1px);
   background-size: 15px 15px;
   mask-image: linear-gradient(to right, #000 15%, #0007 70%, transparent);
 }
 .hero-art::after {
   inset: 68% 12% 9% 9%;
-  background: #73869940;
+  background: light-dark(#73869940, #0000005c);
   border-radius: 50%;
   filter: blur(16px);
   transform: rotate(7deg);
@@ -389,7 +405,7 @@ button.view-model svg {
   height: 87%;
   width: 92%;
   object-fit: contain;
-  filter: drop-shadow(0 10px 6px #17314b1c);
+  filter: drop-shadow(0 10px 6px light-dark(#17314b1c, #00000044));
 }
 .hero-art svg {
   width: 85%;
@@ -409,8 +425,8 @@ button.view-model svg {
   line-height: 1.35;
   font-weight: 730;
   letter-spacing: 0.8px;
-  color: #ac390b;
-  background: #ffede3;
+  color: light-dark(#ac390b, #ff9e74);
+  background: light-dark(#ffede3, #482c22);
   padding: 4px 8px;
   border-radius: 5px;
   text-transform: uppercase;
@@ -421,7 +437,7 @@ button.view-model svg {
 }
 .target-name button {
   flex: none;
-  color: #808795;
+  color: light-dark(#808795, #a6b0bd);
   min-height: 30px;
   width: 30px;
   height: 30px;
@@ -441,7 +457,7 @@ button.view-model svg {
   display: inline-block;
   width: 3px;
   height: 3px;
-  background: #a7aeb7;
+  background: light-dark(#a7aeb7, #677481);
   border-radius: 50%;
   vertical-align: middle;
   margin: 0 11px 1px;
@@ -470,13 +486,13 @@ button.view-model svg {
   background: #fc682c;
 }
 .loose {
-  background: #5579d7;
+  background: light-dark(#5579d7, #7497fc);
 }
 .owned {
-  background: #168a70;
+  background: light-dark(#168a70, #41c59c);
 }
 .missing {
-  background: #a5adb8;
+  background: light-dark(#a5adb8, #748393);
 }
 .legend {
   gap: 6px clamp(12px, 1.4vw, 24px);
@@ -521,8 +537,8 @@ button.view-model svg {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  background: #e4f6ed;
-  color: #086745;
+  background: light-dark(#e4f6ed, #19382f);
+  color: light-dark(#086745, #86dcad);
   padding: 4px 9px;
   border-radius: 6px;
   font-size: 13px;
@@ -572,12 +588,12 @@ button.view-model svg {
   color: var(--pine);
 }
 .partial {
-  color: #9e4c00;
+  color: light-dark(#9e4c00, #ffbe69);
 }
 .swap-note,
 .missing-note {
-  background: #fff7e6;
-  color: #894000;
+  background: light-dark(#fff7e6, #392d1e);
+  color: light-dark(#894000, #ffd08b);
   border: none;
   margin: 0 24px 8px;
   padding: 9px 13px;
@@ -587,7 +603,7 @@ button.view-model svg {
   text-align: left;
 }
 .swap-note {
-  background: #e8f7ef;
+  background: light-dark(#e8f7ef, #1a382f);
   color: var(--pine);
 }
 .swap-note svg:last-child,
@@ -638,17 +654,17 @@ button.view-model svg {
   line-height: 1.6;
   border-radius: 6px;
   padding: 0 6px;
-  background: #eef0f3;
+  background: light-dark(#eef0f3, #101419);
   color: var(--sub);
   font-weight: 640;
 }
 .order-heading {
   padding: 12px 27px;
   gap: 9px;
-  background: #f8f9fa;
+  background: light-dark(#f8f9fa, #202630);
   color: var(--sub);
   font-size: 13px;
-  border-bottom: 1px solid #eaeced;
+  border-bottom: 1px solid light-dark(#eaeced, #343b44);
 }
 .order + .order {
   border-top: 1px solid var(--line);
@@ -658,7 +674,7 @@ button.view-model svg {
   font-size: 13.5px;
 }
 .order-heading > span {
-  border-left: 1px solid #d6dade;
+  border-left: 1px solid light-dark(#d6dade, #414955);
   padding-left: 10px;
   line-height: 1.15;
 }
@@ -669,7 +685,7 @@ button.view-model svg {
   font-weight: 540;
 }
 .purchase-block + .purchase-block {
-  border-top: 1px solid #eceef0;
+  border-top: 1px solid light-dark(#eceef0, #39414e);
 }
 .purchase-row {
   display: flex;
@@ -686,7 +702,7 @@ button.view-model svg {
   font-size: 15px;
 }
 .purchase-row:hover:not(:disabled) {
-  background: #fbfbfc;
+  background: light-dark(#fbfbfc, #20262e);
 }
 .thumb {
   display: grid;
@@ -695,7 +711,7 @@ button.view-model svg {
   width: 86px;
   height: 70px;
   border-radius: 10px;
-  background: #f5f6f8;
+  background: light-dark(#f5f6f8, #242b35);
 }
 .thumb img {
   max-width: 92%;
@@ -704,8 +720,8 @@ button.view-model svg {
   filter: drop-shadow(0 3px 2px #142b4020);
 }
 .thumb.generic {
-  color: #4a64bc;
-  background: #eff3fd;
+  color: light-dark(#4a64bc, #a6baff);
+  background: light-dark(#eff3fd, #223153);
 }
 .thumb svg {
   width: 34px;
@@ -740,7 +756,7 @@ button.view-model svg {
   font-weight: 700;
 }
 .chevron {
-  color: #67717b;
+  color: light-dark(#67717b, #abb7c6);
   margin-left: 4px;
   transition: transform 0.15s;
 }
@@ -804,7 +820,7 @@ button.view-model svg {
   letter-spacing: -0.5px;
 }
 .preferences .segmented {
-  background: #eef0f2;
+  background: light-dark(#eef0f2, #101419);
   border-radius: 10px;
   padding: 4px;
   display: flex;
@@ -826,9 +842,9 @@ button.view-model svg {
   height: 15px;
 }
 .segmented button[aria-pressed='true'] {
-  background: white;
+  background: light-dark(white, #323b48);
   color: var(--ink);
-  box-shadow: 0 1px 4px #18202b20;
+  box-shadow: 0 1px 4px light-dark(#18202b20, #00000066);
   font-weight: 680;
 }
 .segmented + .hint {
@@ -856,7 +872,7 @@ button.view-model svg {
   position: relative;
   min-height: 40px;
   gap: 11px;
-  color: #353b43;
+  color: light-dark(#353b43, #e3e8f0);
   font-size: 14px;
   font-weight: 500;
   letter-spacing: -0.17px;
@@ -864,7 +880,7 @@ button.view-model svg {
 .switch-line > svg {
   width: 17px;
   height: 17px;
-  color: #67717b;
+  color: light-dark(#67717b, #abb7c6);
 }
 .switch-line input,
 .check-line input {
@@ -899,7 +915,7 @@ button.view-model svg {
   opacity: 0.6;
 }
 .switch {
-  background: #c2c8ce;
+  background: light-dark(#c2c8ce, #5d6979);
   width: 35px;
   height: 21px;
   flex: none;
@@ -919,14 +935,14 @@ button.view-model svg {
   transition: transform 0.18s;
 }
 input:checked + .switch {
-  background: #e85117;
+  background: light-dark(#e85117, #f16b30);
 }
 input:checked + .switch::after {
   transform: translateX(14px);
 }
 input:focus-visible + .switch,
 input:focus-visible + .check-icon {
-  outline: 3px solid #197cca;
+  outline: 3px solid light-dark(#197cca, #70bcff);
   outline-offset: 3px;
 }
 .check-line {
@@ -934,20 +950,20 @@ input:focus-visible + .check-icon {
   font-size: 13.5px;
 }
 .check-icon {
-  background: white;
+  background: var(--surface);
   display: grid;
   place-items: center;
   height: 17px;
   width: 17px;
   border-radius: 5px;
-  border: 1px solid #aeb5bf;
+  border: 1px solid light-dark(#aeb5bf, #8291a4);
   color: transparent;
   flex: none;
 }
 input:checked + .check-icon {
-  background: #282e36;
+  background: light-dark(#282e36, #db642e);
   color: white;
-  border-color: #282e36;
+  border-color: light-dark(#282e36, #db642e);
 }
 .channels button,
 .color-choice button {
@@ -1038,7 +1054,7 @@ footer.shell button.link {
   padding-right: 25px;
 }
 .data-table th {
-  background: #f9fafb;
+  background: light-dark(#f9fafb, #202832);
 }
 .offer-id {
   gap: 13px;
@@ -1081,10 +1097,10 @@ td.num {
   white-space: nowrap;
 }
 tbody tr {
-  border-top: 1px solid #e8ebee;
+  border-top: 1px solid light-dark(#e8ebee, #333b45);
 }
 tbody tr:hover {
-  background: #fafafa;
+  background: light-dark(#fafafa, #232b35);
 }
 td:last-child:has(.row-actions) {
   width: 85px;
@@ -1113,9 +1129,9 @@ tr button.icon svg {
   color: var(--sub);
 }
 .hidden-count.marked {
-  border-color: #f8c7ae;
+  border-color: light-dark(#f8c7ae, #925538);
   color: var(--ember);
-  background: #fff7f2;
+  background: light-dark(#fff7f2, #382821);
 }
 .color {
   display: inline-flex;
@@ -1128,7 +1144,7 @@ tr button.icon svg {
   width: 15px;
   height: 15px;
   border-radius: 4px;
-  border: 1px solid #0002;
+  border: 1px solid light-dark(#0002, #fff4);
 }
 .part-name small {
   margin-top: 1px;
@@ -1148,10 +1164,10 @@ tr button.icon svg {
   padding: 0 12px;
   border: 1px solid var(--edge);
   border-radius: 8px;
-  background: white;
+  background: var(--surface);
 }
 .search:focus-within {
-  border-color: #2176c8;
+  border-color: light-dark(#2176c8, #83bdff);
   box-shadow: 0 0 0 2px #1870bd1c;
 }
 .search input {
@@ -1216,8 +1232,11 @@ dialog {
   max-height: calc(100dvh - 40px);
   margin: auto;
   box-shadow:
-    0 18px 80px #10213930,
-    0 4px 18px #131c3218;
+    0 18px 80px light-dark(#10213930, #00000066),
+    0 4px 18px light-dark(#131c3218, #00000042);
+}
+dialog {
+  background: var(--surface);
 }
 dialog.wide:has(.scene) {
   width: min(980px, calc(100% - 24px));
@@ -1259,8 +1278,8 @@ dialog.wide:has(.scene) {
   border: 1px solid var(--line);
   border-radius: 11px;
   background:
-    radial-gradient(#94a1b431 0.8px, transparent 1px) 0 0/14px 14px,
-    radial-gradient(ellipse at 50% 50%, #fff, #f2f5f8);
+    radial-gradient(light-dark(#94a1b431, #a4bbd43d) 0.8px, transparent 1px) 0 0/14px 14px,
+    radial-gradient(ellipse at 50% 50%, var(--surface), light-dark(#f2f5f8, #232c37));
 }
 .scene canvas {
   display: block;
@@ -1354,8 +1373,8 @@ dialog .steps input[type='range'] {
   accent-color: var(--ember);
 }
 .candidate.active {
-  background: #fff3ec;
-  border-color: #ffc7a6;
+  background: light-dark(#fff3ec, #37251e);
+  border-color: light-dark(#ffc7a6, #875238);
 }
 .candidate.active button {
   color: var(--ember);
@@ -1376,7 +1395,7 @@ body:has(dialog[open]) {
   overflow: hidden;
 }
 dialog::backdrop {
-  background: #121c2c66;
+  background: light-dark(#121c2c66, #080b12bb);
   backdrop-filter: blur(3px);
 }
 .modal-head {
@@ -1385,7 +1404,7 @@ dialog::backdrop {
   justify-content: space-between;
   padding: 15px 18px 15px 25px;
   border-bottom: 1px solid var(--line);
-  background: white;
+  background: var(--surface);
   position: sticky;
   z-index: 1;
   top: 0;
@@ -1435,9 +1454,9 @@ dialog input:not([type='checkbox'], [hidden]),
 dialog textarea,
 dialog select {
   border-radius: 8px;
-  border: 1px solid #d5dae0;
+  border: 1px solid light-dark(#d5dae0, #464f5c);
   padding: 10px 11px;
-  background: white;
+  background: var(--surface);
   line-height: 1.4;
   width: 100%;
   font-weight: 460;
@@ -1450,7 +1469,7 @@ dialog input:focus:not([type='checkbox']),
 dialog select:focus,
 dialog textarea:focus {
   outline: none;
-  border-color: #1f71c2;
+  border-color: light-dark(#1f71c2, #6db5ff);
   box-shadow: 0 0 0 3px #1870bd1c;
 }
 dialog input[type='file'] {
@@ -1486,7 +1505,7 @@ dialog .notices {
   font-size: 14px;
   margin: 0;
   line-height: 1.55;
-  color: #515b66;
+  color: light-dark(#515b66, #bec9d7);
 }
 .guide p + p {
   margin-top: 10px;
@@ -1532,8 +1551,8 @@ dialog .notices {
   transform: translateY(-50%);
 }
 button.drop {
-  border: 1.5px dashed #c3cbd3;
-  background: #fafbfc;
+  border: 1.5px dashed light-dark(#c3cbd3, #535e6e);
+  background: light-dark(#fafbfc, #202630);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1548,12 +1567,12 @@ button.drop {
 button.drop > svg {
   width: 28px;
   height: 28px;
-  color: #dc4811;
+  color: light-dark(#dc4811, #ff9063);
 }
 button.drop:hover:not(:disabled),
 button.drop.hover {
-  border-color: #f27745;
-  background: #fff9f5;
+  border-color: light-dark(#f27745, #fc965c);
+  background: light-dark(#fff9f5, #39271f);
 }
 .drop small {
   margin-top: 4px;
@@ -1575,16 +1594,16 @@ button.drop.selected {
   background: var(--soft);
 }
 .ok {
-  background: #e8f7ef;
-  color: #075d40;
+  background: light-dark(#e8f7ef, #1a382f);
+  color: light-dark(#075d40, #87ddb0);
 }
 .error {
-  background: #fde9e8;
-  color: #9c1d08;
+  background: light-dark(#fde9e8, #442322);
+  color: light-dark(#9c1d08, #ffb0a7);
 }
 .warn {
-  background: #fff5da;
-  color: #7a4003;
+  background: light-dark(#fff5da, #42311d);
+  color: light-dark(#7a4003, #ffd190);
   margin-bottom: 12px;
 }
 .file-list {
@@ -1602,10 +1621,10 @@ button.drop.selected {
   min-height: 64px;
 }
 .file-entry + .file-entry {
-  border-top: 1px solid #f1f1f2;
+  border-top: 1px solid light-dark(#f1f1f2, #39414d);
 }
 .file-entry > svg:first-child {
-  color: #d8460d;
+  color: light-dark(#d8460d, #ff905e);
   width: 21px;
   height: 21px;
 }
@@ -1626,7 +1645,7 @@ button.drop.selected {
   gap: 10px;
   width: max-content;
   max-width: 95vw;
-  background: #21262d;
+  background: light-dark(#21262d, #2c3541);
   color: #fff;
   box-shadow: 0 8px 40px #0e162a22;
   border-radius: 12px;
@@ -2632,6 +2651,7 @@ button.drop.selected {
 }
 @media print {
   :root {
+    color-scheme: light !important;
     background: white;
     color: black;
   }

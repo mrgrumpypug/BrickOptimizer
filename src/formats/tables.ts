@@ -201,6 +201,13 @@ export function parseOffers(text: string, catalog: Catalog, currency: Currency):
       const name = get('name') || (kind === 'set' ? setNumber || id : part + ' · ' + color)
       const price = money(get('price'))
       const shipping = money(get('shipping') || '0')
+      const minimum = money(get('minimum') || '0') || undefined
+      const threshold = money(get('threshold') || '0') || undefined
+      const reducedShipping = get('reduced_shipping') ? money(get('reduced_shipping')) : undefined
+      const condition = get('condition').toLowerCase() || undefined
+      if (condition !== undefined && condition !== 'new' && condition !== 'used')
+        throw new Error('Use new, used or an empty condition.')
+      const url = get('url') || undefined
       const stock = numberField(get('stock'), 'stock')
       const qty = numberField(
         get('qty', 'quantity') || (kind === 'loose' ? '1' : ''),
@@ -219,6 +226,11 @@ export function parseOffers(text: string, catalog: Catalog, currency: Currency):
           offer.setNumber !== setNumber ||
           offer.inventoryVersion !== inventoryVersion ||
           offer.shipping !== shipping ||
+          offer.minimum !== minimum ||
+          offer.threshold !== threshold ||
+          offer.reducedShipping !== reducedShipping ||
+          offer.url !== url ||
+          offer.condition !== condition ||
           offer.stock !== stock
         )
           throw new Error('Conflicting or duplicate quote “' + id + '”.')
@@ -235,6 +247,11 @@ export function parseOffers(text: string, catalog: Catalog, currency: Currency):
           price,
           stock,
           shipping,
+          minimum,
+          threshold,
+          reducedShipping,
+          condition,
+          url,
           items: [{ part, color, qty }],
         })
     })
@@ -272,6 +289,11 @@ export function offersCSV(offers: Offer[], catalog: Catalog, currency: Currency)
       'price',
       'stock',
       'shipping',
+      'minimum',
+      'threshold',
+      'reduced_shipping',
+      'condition',
+      'url',
       'part',
       'color',
       'qty',
@@ -290,6 +312,11 @@ export function offersCSV(offers: Offer[], catalog: Catalog, currency: Currency)
         decimal(o.price),
         o.stock,
         decimal(o.shipping),
+        o.minimum ? decimal(o.minimum) : '',
+        o.threshold ? decimal(o.threshold) : '',
+        o.reducedShipping !== undefined ? decimal(o.reducedShipping) : '',
+        o.condition || '',
+        o.url || '',
         x.part,
         x.color,
         x.qty,

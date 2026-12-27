@@ -22,6 +22,12 @@ function Sheet({ project, plan, isDemo }: { project: Project; plan: Plan; isDemo
           shipping{isDemo ? ' · Illustrative prices' : ''}
         </p>
       )}
+      {plan.mode === 'shopping' && project.settings.budget !== undefined && (
+        <p>
+          Spending limit {formattedPrice(project.settings.budget, project)} ·{' '}
+          {plan.required - plan.maxAvailable} unavailable even without a limit
+        </p>
+      )}
       <p>{plan.swapped} hidden color changes</p>
       {plan.orders.map((o) => (
         <div>

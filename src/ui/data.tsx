@@ -164,14 +164,30 @@ export function Offers({ c }: { c: Controls }) {
                               {art ? <img alt="" src={art} /> : <Package />}
                             </span>
                             <div>
-                              <strong>{o.name}</strong>
+                              <strong>
+                                {o.url ? (
+                                  <a
+                                    class="source-link"
+                                    href={o.url}
+                                    rel="noreferrer noopener"
+                                    target="_blank"
+                                  >
+                                    {o.name} ↗
+                                  </a>
+                                ) : (
+                                  o.name
+                                )}
+                              </strong>
                               <small>{setLabel(o)}</small>
                             </div>
                           </div>
                         ) : (
                           <>
                             <Part p={p} item={o.items[0]} />
-                            <small>{o.id}</small>
+                            <small>
+                              {o.id}
+                              {o.condition ? ' · ' + o.name : ''}
+                            </small>
                           </>
                         )}
                       </td>
@@ -197,6 +213,13 @@ export function Offers({ c }: { c: Controls }) {
                       </td>
                       <td class="num" data-label="Shipping">
                         {price(o.shipping)}
+                        {o.minimum && <small>Min. {price(o.minimum)}</small>}
+                        {o.threshold && (
+                          <small>
+                            {o.reducedShipping ? price(o.reducedShipping) : 'Free'} from{' '}
+                            {price(o.threshold)}
+                          </small>
+                        )}
                       </td>
                       <td>
                         <div class="row-actions">

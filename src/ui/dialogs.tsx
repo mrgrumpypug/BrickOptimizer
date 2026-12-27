@@ -14,7 +14,13 @@ import {
 } from 'lucide-preact'
 import type { Plan } from '../core/plan.ts'
 import { validateProject } from '../core/project.ts'
-import { allocationCSV, buildBill, purchaseCSV, remainingBill } from '../formats/report.ts'
+import {
+  allocationCSV,
+  buildBill,
+  looseCSV,
+  purchaseCSV,
+  remainingBill,
+} from '../formats/report.ts'
 import { billCSV } from '../formats/tables.ts'
 import { wantedXML } from '../formats/wanted.ts'
 import {
@@ -86,6 +92,14 @@ function ExportDialog({ c, plan }: { c: Controls; plan: Plan }) {
             file('remaining.csv', () => billCSV(rest, p.catalog)),
             <PackageOpen />,
           )}
+        {p.catalog === 'rebrickable' &&
+          plan.loose.length > 0 &&
+          entry(
+            'Loose shopping list · CSV',
+            'Rebrickable IDs with quantities and condition for checking prices',
+            file('loose.csv', () => looseCSV(p, plan)),
+            <ShoppingBasket />,
+          )}
         {p.catalog === 'bricklink' &&
           rest.length > 0 &&
           entry(
@@ -111,10 +125,18 @@ function ExportDialog({ c, plan }: { c: Controls; plan: Plan }) {
             'Just the pieces without a source',
             file('missing.csv', () => billCSV(plan.shortfall, p.catalog)),
           )}
+        {plan.mode === 'shopping' &&
+          plan.maxAvailable > plan.covered &&
+          !!plan.stockShortfall?.length &&
+          entry(
+            'Unavailable at any budget · CSV',
+            'Only the shortfall that remains with all selected stock and no spending limit',
+            file('unavailable.csv', () => billCSV(plan.stockShortfall!, p.catalog)),
+          )}
         {plan.leftovers.length > 0 &&
           entry(
             'Leftovers · CSV',
-            'Unused pieces from purchased sets',
+            'Unused pieces from purchased sets and loose lots',
             file('leftovers.csv', () => billCSV(plan.leftovers, p.catalog)),
           )}
         {entry(
@@ -172,10 +194,18 @@ function Guide({ c }: { c: Controls }) {
       ) : (
         <div class="guide">
           <p class="intro">
-            BrickOptimizer works locally. It compares only prices and inventories you provide. It
-            never places an order.
+            BrickOptimizer calculates plans locally and never places an order. Open the starter
+            folder and start <strong>BrickOptimizer.cmd</strong> on Windows or run{' '}
+            <code>node BrickOptimizer.server.cjs --open</code> with Node.js 24 to enable set search.
           </p>
           <h3>1. Choose a target</h3>
+          <p>
+            Enter a set number and choose home delivery or pickup in Czechia, or BOM only for a
+            catalog search. The latest Rebrickable inventory is used by default. Change the version
+            beside the number to search another edition. Running a search replaces the active quotes
+            and keeps compatible owned parts. Searching the same set again also keeps your route and
+            any custom spending limit.
+          </p>
           <p>
             Use <strong>Import BOM</strong> to open a project, paste a list or load CSV, TSV, Wanted
             List XML, LDraw or a readable Studio file. For encrypted files, export a Parts List in
@@ -201,9 +231,9 @@ function Guide({ c }: { c: Controls }) {
           <h3>4. Review the plan</h3>
           <p>
             The solver covers as many pieces as possible, protects visible colors, then minimizes
-            cost with flat shipping once per seller and channel. Ties favor original colors, then
-            fewer purchased pieces. Savings use the same inventory and active channels with donor
-            sets disabled.
+            delivered cost with each seller’s minimum and shipping terms. Ties favor original
+            colors, then fewer purchased pieces. Savings use the same inventory and active channels
+            with donor sets disabled.
           </p>
           <p>
             Use tax-inclusive prices in a single currency. Check seller minimums, condition,
@@ -220,7 +250,18 @@ function Guide({ c }: { c: Controls }) {
             original placements and step boundaries. Section names, images, comments, camera
             controls and other metadata are omitted.
           </p>
+          <p>
+            When the whole set is available, the search starts with its delivered price as the
+            spending limit. Choose Donors + loose to exclude the original. Remove the limit for
+            maximum coverage even if that means buying expensive sets for a few parts.
+          </p>
           <h3>Your data</h3>
+          <p>
+            Connected searches download public catalog and seller data. Pricing sends the selected
+            public inventory to KockarCZBricks for a stock check. Your private files, edits and
+            owned pieces stay local. Prices are cached for up to an hour and saved projects reopen
+            with the original snapshot.
+          </p>
           <p>
             Browser storage keeps the last project when available. Choose{' '}
             <strong>Save project</strong> to keep a portable copy. Opening another build replaces
@@ -251,7 +292,7 @@ function Guide({ c }: { c: Controls }) {
             </button>
           </div>
           <p class="legal">
-            BrickOptimizer 0.1.0 is an independent project. LEGO® is a trademark of the LEGO Group,
+            BrickOptimizer 0.2.0 is an independent project. LEGO® is a trademark of the LEGO Group,
             which owns the copyright in its original materials. The LEGO Group does not sponsor,
             authorize or endorse this app. BrickLink Studio is copyrighted by LEGO BrickLink, Inc.
           </p>
