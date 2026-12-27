@@ -18,4 +18,6 @@ A separate in-memory read of the unencrypted model.ldr found an initial UTF-8 by
 
 Treat a single readable root model.ldr as a candidate for LDraw inventory import. Never concatenate model variants. Leave other members untouched. Preserve catalog identity, including any unusual part names. For encrypted or unsupported models use [Studio's own export menu](https://studiohelp.bricklink.com/hc/en-us/articles/6502197862679-Exporting-to-other-formats) to produce a parts list, Wanted List XML or LDraw file. No password handling or recovery is needed.
 
+The packaged reader was also tested offline in Edge. It reported the same 186 units across 53 rows from the readable sample and recommended native export for both encrypted samples. The included original examples were reopened in BrickOptimizer after normalized MPD export. Their part counts, placement transforms, colors and step indices matched. This is a self-round-trip check. External application fidelity remains unverified.
+
 This evidence does not establish a universal .io specification, the correspondence of all IDs across catalogs, instruction fidelity, geometry or write compatibility. A future exporter needs user-owned reference models, documented semantic comparisons, clean reopen checks and a visible loss report for unsupported features. Local REA bundles contain machine paths and stay outside Git.

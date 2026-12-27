@@ -1,0 +1,337 @@
+import type { ComponentChildren } from 'preact'
+import { useState } from 'preact/hooks'
+import {
+  BookOpen,
+  ChevronRight,
+  ClipboardList,
+  PackageOpen,
+  FileDown,
+  Download,
+  FileText,
+  ShoppingBasket,
+  Printer,
+  FolderDown,
+} from 'lucide-preact'
+import type { Plan } from '../core/plan.ts'
+import { validateProject } from '../core/project.ts'
+import { allocationCSV, buildBill, purchaseCSV, remainingBill } from '../formats/report.ts'
+import { billCSV } from '../formats/tables.ts'
+import { wantedXML } from '../formats/wanted.ts'
+import {
+  demo,
+  download,
+  ErrorLine,
+  filename,
+  message,
+  Modal,
+  payload,
+  saveProject,
+} from './shared.tsx'
+import type { Controls, Editor } from './shared.tsx'
+import { ImportDialog } from './inputs.tsx'
+import { RowEditor } from './data.tsx'
+import { InspectModel } from './inspection.tsx'
+import { DonorDialog } from './donors.tsx'
+import { BulkDialog } from './bulk.tsx'
+
+function ExportDialog({ c, plan }: { c: Controls; plan: Plan }) {
+  const { project: p, show } = c
+  const rest = remainingBill(p, plan)
+  const [error, setError] = useState('')
+  function file(name: string, build: () => string, type?: string) {
+    return () => {
+      try {
+        download(filename(p) + '-' + name, build(), type)
+      } catch (e) {
+        setError(message(e))
+      }
+    }
+  }
+  function entry(
+    name: string,
+    description: string,
+    action: () => void,
+    icon: ComponentChildren = <FileDown />,
+  ) {
+    return (
+      <button class="file-entry" onClick={action}>
+        {icon}
+        <span>
+          <strong>{name}</strong>
+          <small>{description}</small>
+        </span>
+        <Download />
+      </button>
+    )
+  }
+  return (
+    <Modal title="Export plan" onClose={() => show(null)}>
+      {plan.missing > 0 && (
+        <p class="notice warn">
+          This plan is missing {plan.missing} pieces. Their prices are excluded.
+        </p>
+      )}
+      <div class="file-list">
+        {!!plan.orders.length &&
+          entry(
+            'Shopping list · CSV',
+            'Sets, loose parts, quantities, sellers and shipping',
+            file('orders.csv', () => purchaseCSV(p, plan)),
+            <ShoppingBasket />,
+          )}
+        {!!rest.length &&
+          entry(
+            'Remaining parts · CSV',
+            'Loose purchases and any unpriced pieces after donors and inventory',
+            file('remaining.csv', () => billCSV(rest, p.catalog)),
+            <PackageOpen />,
+          )}
+        {p.catalog === 'bricklink' &&
+          rest.length > 0 &&
+          entry(
+            'BrickLink Wanted List · XML',
+            'Remaining loose and unpriced parts, ready for manual review',
+            file('wanted.xml', () => wantedXML(rest, p.catalog), 'application/xml'),
+            <FileText />,
+          )}
+        {entry(
+          'Build BOM · CSV',
+          'All required pieces with approved color changes applied',
+          file('build.csv', () => billCSV(buildBill(p, plan), p.catalog)),
+          <ClipboardList />,
+        )}
+        {entry(
+          'Part allocation · CSV',
+          'Each part, its source, substitutions and shortfalls',
+          file('allocation.csv', () => allocationCSV(p, plan)),
+        )}
+        {plan.missing > 0 &&
+          entry(
+            'Missing only · CSV',
+            'Just the pieces without a source',
+            file('missing.csv', () => billCSV(plan.shortfall, p.catalog)),
+          )}
+        {plan.leftovers.length > 0 &&
+          entry(
+            'Leftovers · CSV',
+            'Unused pieces from purchased sets',
+            file('leftovers.csv', () => billCSV(plan.leftovers, p.catalog)),
+          )}
+        {entry(
+          'Save project · JSON',
+          'Target, prices, collection and settings for reopening',
+          () => saveProject(p),
+          <FolderDown />,
+        )}
+        {entry(
+          'Detailed plan · JSON',
+          'Complete calculated result for other tools',
+          file('plan.json', () => JSON.stringify(plan, null, 2) + '\n', 'application/json'),
+        )}
+      </div>
+      <ErrorLine error={error} />
+      <div class="modal-actions">
+        <button
+          onClick={() => {
+            show(null)
+            setTimeout(() => window.print(), 75)
+          }}
+        >
+          <Printer /> Print plan
+        </button>
+        <button class="primary" onClick={() => show(null)}>
+          Done
+        </button>
+      </div>
+    </Modal>
+  )
+}
+
+function Guide({ c }: { c: Controls }) {
+  const { show, update, project: p } = c
+  const [license, setLicense] = useState(false)
+  const [index, select] = useState(0)
+  const notices: string[] = JSON.parse(payload('notices'))
+  return (
+    <Modal title={license ? 'License notices' : 'Planner guide'} onClose={() => show(null)}>
+      {license ? (
+        <>
+          <label>
+            Component
+            <select value={index} onChange={(e) => select(Number(e.currentTarget.value))}>
+              {notices.map((s, i) => (
+                <option value={i}>{s.split('\n')[0]}</option>
+              ))}
+            </select>
+          </label>
+          <pre class="notices">{notices[index]}</pre>
+          <button class="link" onClick={() => setLicense(false)}>
+            Back to guide
+          </button>
+        </>
+      ) : (
+        <div class="guide">
+          <p class="intro">
+            BrickOptimizer works locally. It compares only prices and inventories you provide. It
+            never places an order.
+          </p>
+          <h3>1. Choose a target</h3>
+          <p>
+            Use <strong>Import BOM</strong> to open a project, paste a list or load CSV, TSV, Wanted
+            List XML, LDraw or a readable Studio file. For encrypted files, export a Parts List in
+            Studio.
+          </p>
+          <p>
+            Keep part and color IDs in one catalog. A simple CSV starts with{' '}
+            <code>part,color,qty,hidden</code>. Hidden is an optional number of pieces.
+          </p>
+          <h3>2. Add what you have</h3>
+          <p>
+            In <strong>Inventory</strong>, add your collection or the contents of sets you can
+            dismantle. BOM only mode shows what remains without pricing it.
+          </p>
+          <h3>3. Add prices</h3>
+          <p>
+            In <strong>Offers</strong>, enter each donor set with a price and bill of materials, or
+            paste a group of quotes. One loose piece per unit. A simple table starts with{' '}
+            <code>part,color,price,stock,channel,seller,shipping</code>. Choose{' '}
+            <strong>Import multiple donor sets</strong> to price several different files in one go.
+            A second quote for the same set needs a separate listing ID.
+          </p>
+          <h3>4. Review the plan</h3>
+          <p>
+            The solver covers as many pieces as possible, protects visible colors, then minimizes
+            cost with flat shipping once per seller and channel. Ties favor original colors, then
+            fewer purchased pieces. Savings use the same inventory and active channels with donor
+            sets disabled.
+          </p>
+          <p>
+            Use tax-inclusive prices in a single currency. Check seller minimums, condition,
+            delivery and actual availability yourself. An incomplete list excludes missing pieces
+            from the price.
+          </p>
+          <p>
+            Mark only truly internal pieces as hidden. Flexible colors never change the part design.
+            No physical or structural checks are implied by a BOM match.
+          </p>
+          <p>
+            For LDraw models, use <strong>View 3D</strong> to step through the source and review
+            supported rectangular pieces for possible hidden colors. Exported MPD files preserve
+            original placements and step boundaries. Section names, images, comments, camera
+            controls and other metadata are omitted.
+          </p>
+          <h3>Your data</h3>
+          <p>
+            Browser storage keeps the last project when available. Choose{' '}
+            <strong>Save project</strong> to keep a portable copy. Opening another build replaces
+            the current workspace.
+          </p>
+          <div class="guide-links">
+            <button
+              class="link"
+              onClick={() =>
+                show({
+                  kind: 'confirm',
+                  title: 'Open example build?',
+                  message:
+                    'Replace “' +
+                    p.name +
+                    '” with the lighthouse and fictional quotes. Save a project copy first to keep this build.',
+                  action: 'Open example',
+                  apply: () =>
+                    update(validateProject(demo), { to: 'Planner', message: 'Example loaded.' }),
+                })
+              }
+            >
+              <BookOpen />
+              Load example
+            </button>
+            <button class="link" onClick={() => setLicense(true)}>
+              Licenses <ChevronRight />
+            </button>
+          </div>
+          <p class="legal">
+            BrickOptimizer 0.1.0 is an independent project. LEGO® is a trademark of the LEGO Group,
+            which owns the copyright in its original materials. The LEGO Group does not sponsor,
+            authorize or endorse this app. BrickLink Studio is copyrighted by LEGO BrickLink, Inc.
+          </p>
+        </div>
+      )}
+    </Modal>
+  )
+}
+
+function Rename({ c }: { c: Controls }) {
+  const [name, set] = useState(c.project.name)
+  return (
+    <Modal title="Rename build" onClose={() => c.show(null)}>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (name.trim()) {
+            c.update({ ...c.project, name: name.trim() })
+            c.show(null)
+          }
+        }}
+      >
+        <label>
+          Build name
+          <input value={name} onInput={(e) => set(e.currentTarget.value)} required />
+        </label>
+        <div class="modal-actions">
+          <button type="button" onClick={() => c.show(null)}>
+            Cancel
+          </button>
+          <button class="primary" disabled={!name.trim()}>
+            Rename
+          </button>
+        </div>
+      </form>
+    </Modal>
+  )
+}
+
+export function Dialogs({ c, editor, plan }: { c: Controls; editor: Editor; plan?: Plan }) {
+  switch (editor.kind) {
+    case 'row':
+      return <RowEditor c={c} where={editor.where} index={editor.index} />
+    case 'rename':
+      return <Rename c={c} />
+    case 'inspect':
+      return <InspectModel c={c} />
+    case 'donors':
+      return <DonorDialog c={c} />
+    case 'bulk':
+      return <BulkDialog c={c} />
+    case 'export':
+      return plan ? <ExportDialog c={c} plan={plan} /> : null
+    case 'guide':
+      return <Guide c={c} />
+    case 'confirm':
+      return (
+        <Modal title={editor.title} onClose={() => c.show(null)}>
+          <p class="intro">{editor.message}</p>
+          <div class="modal-actions">
+            <button onClick={() => c.show(null)}>Cancel</button>
+            <button
+              class="dark"
+              onClick={() => {
+                editor.apply()
+                c.show(null)
+              }}
+            >
+              {editor.action}
+            </button>
+          </div>
+        </Modal>
+      )
+    default:
+      return (
+        <ImportDialog
+          c={c}
+          kind={editor.kind}
+          offer={'offer' in editor ? editor.offer : undefined}
+        />
+      )
+  }
+}

@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-{{HASH}}' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; font-src data:; img-src data: blob:; worker-src blob:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="color-scheme" content="light">
+<title>BrickOptimizer · Rebuild planner</title>
+<link rel="icon" href="data:image/svg+xml;base64,{{ICON}}">
+<style>@font-face{font-family:DM Sans;src:url(data:font/woff2;base64,{{FONT}}) format("woff2");font-style:normal;font-weight:100 1000;font-display:swap}{{CSS}}</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="paper"></div>
+<noscript>Enable JavaScript to run this planner locally.</noscript>
+<script id="sample" type="application/json">{{DEMO}}</script>
+<script id="art" type="application/json">{{ART}}</script>
+<script id="notices" type="application/json">{{NOTICES}}</script>
+<script id="engine" type="application/octet-stream">{{WASM}}</script>
+<script id="solver" type="text/plain">{{WORKER}}</script>
+<script id="inspector" type="text/plain">{{INSPECTOR}}</script>
+<script>{{APP}}</script>
+</body>
+</html>

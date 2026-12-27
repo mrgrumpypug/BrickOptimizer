@@ -1,0 +1,741 @@
+import type { ComponentChildren } from 'preact'
+import { useState } from 'preact/hooks'
+import {
+  Box,
+  ArrowRight,
+  ArrowDownRight,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  ClipboardList,
+  PackageOpen,
+  PackageCheck,
+  Layers,
+  Boxes,
+  FileDown,
+  ShoppingBag,
+  SlidersHorizontal,
+  Store,
+  Truck,
+  Warehouse,
+  Plus,
+  Pencil,
+  Info,
+  ArrowRightLeft,
+  List,
+  BrickWall,
+  TriangleAlert,
+  ScanLine,
+} from 'lucide-preact'
+import { count, itemKey } from '../core/project.ts'
+import type { Item, Project, Settings } from '../core/project.ts'
+import type { Comparison, Plan, Purchase } from '../core/plan.ts'
+import {
+  activeSample,
+  setLabel,
+  art,
+  catalogsText,
+  Color,
+  Empty,
+  formattedPrice,
+  plural,
+  Part,
+  sampleImage,
+  SearchBox,
+  matches,
+  usePaged,
+} from './shared.tsx'
+import type { Controls } from './shared.tsx'
+
+export function Toggle({
+  label,
+  checked,
+  change,
+  disabled = false,
+  sub,
+  icon,
+}: {
+  label: string
+  checked: boolean
+  change: (v: boolean) => void
+  disabled?: boolean
+  sub?: string
+  icon?: ComponentChildren
+}) {
+  return (
+    <label class={'switch-line' + (disabled ? ' disabled' : '')}>
+      {icon}
+      <span class="switch-label">
+        {label}
+        {sub && <small>{sub}</small>}
+      </span>
+      <input
+        type="checkbox"
+        role="switch"
+        aria-label={label}
+        disabled={disabled}
+        checked={checked}
+        onChange={(e) => change(e.currentTarget.checked)}
+      />
+      <span class="switch"></span>
+    </label>
+  )
+}
+
+function SettingsPanel({ c }: { c: Controls }) {
+  const { project: p, go, update } = c
+  const s = p.settings
+  const [expanded, expand] = useState(false)
+  function patch(changes: Partial<Settings>) {
+    update({ ...p, settings: { ...s, ...changes } })
+  }
+  const channels = [...new Set(p.offers.map((o) => o.channel))].sort()
+  const hidden = p.target.reduce((sum, x) => sum + (x.hidden || 0), 0)
+  return (
+    <aside class={'card preferences' + (expanded ? ' expanded' : '')}>
+      <div class="section-title">
+        <SlidersHorizontal size={19} />
+        <h2>Plan settings</h2>
+      </div>
+      <button class="settings-toggle" aria-expanded={expanded} onClick={() => expand(!expanded)}>
+        <SlidersHorizontal />
+        Plan settings <small>{s.inventoryOnly ? 'BOM only' : 'Shopping'}</small>
+        <ChevronDown class="chevron" />
+      </button>
+      <div class="segmented">
+        <button aria-pressed={!s.inventoryOnly} onClick={() => patch({ inventoryOnly: false })}>
+          <ShoppingBag />
+          Shopping
+        </button>
+        <button aria-pressed={s.inventoryOnly} onClick={() => patch({ inventoryOnly: true })}>
+          <ClipboardList />
+          BOM only
+        </button>
+      </div>
+      {s.inventoryOnly && (
+        <p class="hint">
+          Compare your inventory with the target and list what’s missing. All offers are ignored.
+        </p>
+      )}
+      <div class="settings-group">
+        <Toggle
+          label="Use my inventory"
+          icon={<Warehouse />}
+          checked={s.useOwned}
+          change={(v) => patch({ useOwned: v })}
+        />
+        {!s.inventoryOnly && (
+          <>
+            <Toggle
+              label="Donor sets"
+              icon={<PackageOpen />}
+              checked={s.useSets}
+              change={(v) => patch({ useSets: v })}
+            />
+            <Toggle
+              label="Loose parts"
+              icon={<Boxes />}
+              checked={s.useLoose}
+              change={(v) => patch({ useLoose: v })}
+            />
+          </>
+        )}
+      </div>
+      {!s.inventoryOnly && (
+        <div class="settings-group channels">
+          <h3>Buying channels</h3>
+          {channels.map((channel) => {
+            const disabled = s.disabledChannels.includes(channel)
+            return (
+              <label class="check-line" key={channel}>
+                <input
+                  type="checkbox"
+                  checked={!disabled}
+                  onChange={() =>
+                    patch({
+                      disabledChannels: disabled
+                        ? s.disabledChannels.filter((x) => x !== channel)
+                        : [...s.disabledChannels, channel],
+                    })
+                  }
+                />
+                <span class="check-icon">
+                  <Check size={13} strokeWidth={3.5} />
+                </span>
+                {channel}
+              </label>
+            )
+          })}
+          {!channels.length && <small>Add a set or price list to start comparing sellers.</small>}
+          <button class="link" onClick={() => go('Offers')}>
+            Manage offers <ArrowRight />
+          </button>
+        </div>
+      )}
+      <div class="settings-group color-choice">
+        <h3>Substitutions</h3>
+        <Toggle
+          label="Flexible hidden colors"
+          checked={s.allowHiddenColors}
+          change={(v) => patch({ allowHiddenColors: v })}
+          disabled={!hidden}
+        />
+        <p class="hint">
+          {hidden
+            ? plural(hidden, 'piece') + ' marked as hidden. Same part, any color.'
+            : 'Mark hidden quantities in the target BOM to allow color changes.'}
+        </p>
+        <button class="link" onClick={() => go('Bill of materials')}>
+          {hidden ? 'Review hidden parts' : 'Mark hidden parts'} <ArrowRight />
+        </button>
+      </div>
+    </aside>
+  )
+}
+
+function Breakdown({ plan }: { plan: Plan }) {
+  const segments = [
+    { label: 'from sets', qty: plan.fromSets, cls: 'donor' },
+    { label: 'loose', qty: plan.fromLoose, cls: 'loose' },
+    { label: 'owned', qty: plan.fromOwned, cls: 'owned' },
+    { label: 'missing', qty: plan.missing, cls: 'missing' },
+  ].filter((x) => x.qty)
+  return (
+    <div class="breakdown">
+      <div class="bar" aria-hidden="true">
+        {segments.map((x) => (
+          <i key={x.cls} class={x.cls} style={{ flex: x.qty }} />
+        ))}
+      </div>
+      <div class="legend">
+        {segments.map((x) => (
+          <span key={x.cls}>
+            <i class={x.cls} />
+            <b>{x.qty.toLocaleString('en-US')}</b> {x.label}
+          </span>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function Total({ comparison, p }: { comparison: Comparison; p: Project }) {
+  const { plan, looseOnly } = comparison
+  const price = (n: number) => formattedPrice(n, p)
+  const saving = looseOnly && !looseOnly.missing && !plan.missing ? looseOnly.total - plan.total : 0
+  if (plan.mode === 'inventory')
+    return (
+      <div class="cost">
+        <span class="cost-label">Inventory coverage</span>
+        <strong>{Math.floor((100 * plan.covered) / plan.required)}%</strong>
+        <p>
+          {plan.missing
+            ? plural(plan.missing, 'piece') + ' still needed'
+            : 'Everything is in your inventory'}
+        </p>
+      </div>
+    )
+  if (!plan.orders.length && plan.missing)
+    return (
+      <div class="cost">
+        <span class="cost-label">Still needed</span>
+        <strong>{plan.missing.toLocaleString('en-US')}</strong>
+        <p>Enable or add offers to price missing parts.</p>
+      </div>
+    )
+  return (
+    <div class="cost">
+      <span class="cost-label">{plan.missing ? 'Priced portion only' : 'Delivered total'}</span>
+      <strong>{price(plan.total)}</strong>
+      {saving > 0 && (
+        <div class="save">
+          <ArrowDownRight size={16} /> Save {price(saving)}
+        </div>
+      )}
+      <p>
+        {saving > 0
+          ? 'vs. ' + price(looseOnly!.total) + ' for loose parts'
+          : plan.missing
+            ? plural(plan.missing, 'piece') + ' unpriced'
+            : plan.orders.length
+              ? 'Includes ' + price(plan.shipping) + ' shipping'
+              : 'Covered by your inventory'}
+      </p>
+    </div>
+  )
+}
+
+function Hero({ comparison, c }: { comparison: Comparison; c: Controls }) {
+  const { project: p, isDemo, show, go } = c
+  const { plan } = comparison
+  const sample = activeSample(p)
+  return (
+    <section class="hero card" aria-label="Build summary">
+      <div class={'hero-art' + (sample ? '' : ' abstract')} aria-hidden="true">
+        {sample ? <img src={art['harbor-light']} alt="" /> : <InventoryMosaic p={p} />}
+      </div>
+      <div class="target">
+        <div class="eyebrow">
+          {isDemo ? (
+            <>
+              <span class="demo-label">Example</span> Sample prices
+            </>
+          ) : (
+            <>
+              <ScanLine size={16} />
+              Target build
+            </>
+          )}
+        </div>
+        <div class="target-name">
+          <h1>{p.name}</h1>
+          <button
+            class="icon subtle"
+            aria-label="Rename build"
+            onClick={() => show({ kind: 'rename' })}
+          >
+            <Pencil />
+          </button>
+        </div>
+        <div class="metadata">
+          <span>{plural(plan.required, 'piece')}</span>
+          <span>{plural(p.target.length, 'variant')}</span>
+          <span>{catalogsText[p.catalog]}</span>
+          <button class="link" onClick={() => go('Bill of materials')}>
+            View BOM <ChevronRight size={15} />
+          </button>
+        </div>
+        <Breakdown plan={plan} />
+        {p.model && (
+          <button class="view-model" onClick={() => show({ kind: 'inspect' })}>
+            <Box />
+            View 3D
+          </button>
+        )}
+      </div>
+      <Total comparison={comparison} p={p} />
+    </section>
+  )
+}
+
+function InventoryMosaic({ p }: { p: Project }) {
+  // Stable stepped skyline from the largest lines in the bill.
+  const sorted = [...p.target].sort((a, b) => b.qty - a.qty)
+  const colors = ['#fa692e', '#1e3848', '#efc563', '#4aa68c', '#4880cc', '#d0dbe0']
+  const bricks = []
+  for (let h = 0; h < 3; h++) {
+    for (let i = 0; i < 3 - h; i++)
+      for (let j = 0; j < 3 - h; j++) {
+        const index = h * 9 + i * 3 + j
+        const item = sorted[index % sorted.length]
+        const x = 120 + (i - j) * 34
+        const y = 128 + (i + j - h * 2) * 16 - h * 23
+        const color = colors[(item.part.charCodeAt(0) + index) % colors.length]
+        bricks.push(
+          <g transform={'translate(' + x + ' ' + y + ')'} fill={color}>
+            <path d="M-33 0 0 -16 33 0 33 23 0 39 -33 23Z" />
+            <path d="M-33 0 0 16 0 39 -33 23Z" fill="#121519" opacity=".14" />
+            <path d="M33 0 0 16 0 39 33 23Z" fill="#121519" opacity=".3" />
+            <path d="M-13 0V-5H13V0A13 6 0 0 1 -13 0Z" />
+            <path d="M-13 0V-5H13V0A13 6 0 0 1 -13 0Z" fill="#101620" opacity=".15" />
+            <ellipse rx={13} ry={6} cy={-5} />
+            <ellipse rx={13} ry={6} cy={-5} fill="white" opacity=".14" />
+          </g>,
+        )
+      }
+  }
+  return <svg viewBox="0 0 240 240">{bricks}</svg>
+}
+
+function PartTable({
+  p,
+  rows,
+  amount = 'Quantity',
+  price,
+}: {
+  p: Project
+  rows: Item[]
+  amount?: string
+  price?: (i: number) => number
+}) {
+  const { query, setQuery, paging, results } = usePaged(rows, (x, q) => matches(p, x, q), 24)
+  return (
+    <div class="part-list">
+      {rows.length > 24 && (
+        <SearchBox value={query} set={setQuery} placeholder="Find a part or color" />
+      )}
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Part</th>
+              <th>Color</th>
+              <th class="num">{amount}</th>
+              {price && <th class="num">Line cost</th>}
+            </tr>
+          </thead>
+          <tbody>
+            {results.map((x) => (
+              <tr>
+                <td>
+                  <Part item={x} p={p} />
+                </td>
+                <td>
+                  <Color p={p} color={x.color} />
+                </td>
+                <td class="num">{x.qty}</td>
+                {price && <td class="num">{formattedPrice(price(rows.indexOf(x)), p)}</td>}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {paging}
+    </div>
+  )
+}
+
+function PurchaseRow({
+  p,
+  plan,
+  set,
+  loose,
+}: {
+  p: Project
+  plan: Plan
+  set?: Purchase
+  loose?: Purchase[]
+}) {
+  const [open, toggle] = useState(false)
+  const offer = set ? p.offers.find((x) => x.id === set.id)! : undefined
+  const thumbnail = offer ? sampleImage(offer) : null
+  const total = set ? set.units * set.price : loose!.reduce((sum, x) => sum + x.price * x.units, 0)
+  const used = set ? set.used : loose!.reduce((sum, x) => sum + x.used, 0)
+  const price = (n: number) => formattedPrice(n, p)
+  const [name, subtitle] = set
+    ? [
+        set.name,
+        setLabel(set) + (set.units > 1 ? ' · ' + set.units + ' × ' + price(set.price) : ''),
+      ]
+    : ['Loose parts', plural(loose!.length, 'listing')]
+  function contents() {
+    if (offer && set) {
+      const byKey = new Map<string, number>()
+      for (const a of plan.allocations) {
+        if (a.source !== set.id) continue
+        const k = itemKey({ part: a.part, color: a.actualColor })
+        byKey.set(k, (byKey.get(k) || 0) + a.qty)
+      }
+      const rows = offer.items
+        .map((row) => ({ ...row, qty: byKey.get(itemKey(row)) || 0 }))
+        .filter((x) => x.qty)
+      return (
+        <>
+          <p class="hint">
+            {used} of {set.pieces} pieces used across {plural(set.units, 'copy', 'copies')}.{' '}
+            {set.pieces - used} left over.
+          </p>
+          <PartTable p={p} rows={rows} amount="Used" />
+        </>
+      )
+    }
+    const items = new Map(p.offers.map((o) => [o.id, o.items[0]]))
+    return (
+      <PartTable
+        p={p}
+        rows={loose!.map((x) => ({ ...items.get(x.id)!, qty: x.units }))}
+        price={(i) => loose![i].units * loose![i].price}
+      />
+    )
+  }
+  return (
+    <div class="purchase-block">
+      <button class="purchase-row" aria-expanded={open} onClick={() => toggle(!open)}>
+        <span class={'thumb' + (!thumbnail ? ' generic' : '')}>
+          {thumbnail ? <img src={thumbnail} alt="" /> : set ? <PackageOpen /> : <Boxes />}
+        </span>
+        <span class="purchase-name">
+          <strong>
+            {set && set.units > 1 ? set.units + ' × ' : ''}
+            {name}
+          </strong>
+          <small>{subtitle}</small>
+        </span>
+        <span class="purchase-count">
+          <b>{used}</b> {used === 1 ? 'piece' : 'pieces'}
+          <small>
+            {set ? 'of ' + set.pieces + ' in set' + (set.units > 1 ? 's' : '') : 'individual'}
+          </small>
+        </span>
+        <span class="purchase-cost">{price(total)}</span>
+        <ChevronDown class="chevron" size={17} />
+      </button>
+      {open && <div class="row-detail">{contents()}</div>}
+    </div>
+  )
+}
+
+function Orders({ c, plan }: { c: Controls; plan: Plan }) {
+  const { project: p, show, go } = c
+  const price = (n: number) => formattedPrice(n, p)
+  return (
+    <>
+      {plan.orders.map((order, index) => {
+        const sets = order.purchases.filter((x) => x.kind === 'set')
+        const loose = order.purchases.filter((x) => x.kind === 'loose')
+        return (
+          <section class="order" key={JSON.stringify([order.channel, order.seller])}>
+            <div class="order-heading">
+              <Store size={17} />
+              <strong>{order.seller}</strong>
+              <span>{order.channel}</span>
+              <div class="shipping">
+                <Truck size={15} />
+                {order.shipping ? price(order.shipping) + ' shipping' : 'Free shipping'}
+              </div>
+            </div>
+            {sets.map((set) => (
+              <PurchaseRow p={p} set={set} key={set.id} plan={plan} />
+            ))}
+            {!!loose.length && (
+              <PurchaseRow p={p} loose={loose} plan={plan} key={'loose' + index} />
+            )}
+          </section>
+        )
+      })}
+      {plan.orders.length > 0 ? (
+        <div class="receipt">
+          <div>
+            <span>Parts and sets</span>
+            <strong>{price(plan.subtotal)}</strong>
+          </div>
+          <div>
+            <span>Shipping · {plural(plan.orders.length, 'seller')}</span>
+            <strong>{price(plan.shipping)}</strong>
+          </div>
+          <div>
+            <span>{plan.missing ? 'Priced portion only' : 'Delivered total'}</span>
+            <strong>{price(plan.total)}</strong>
+          </div>
+        </div>
+      ) : (
+        <Empty title={plan.missing ? 'No applicable offers' : 'No purchases needed'}>
+          <p>
+            {plan.missing
+              ? p.offers.length
+                ? 'Check enabled channels and stock.'
+                : 'Supply a donor set or a price list to compare costs.'
+              : 'Your inventory covers this build.'}
+          </p>
+          {plan.missing > 0 && (
+            <div class="actions">
+              <button onClick={() => show({ kind: 'set' })}>
+                <Plus /> Add donor set
+              </button>
+              <button onClick={() => (p.offers.length ? go('Offers') : show({ kind: 'prices' }))}>
+                {p.offers.length ? 'View offers' : 'Import prices'}
+              </button>
+            </div>
+          )}
+        </Empty>
+      )}
+    </>
+  )
+}
+
+function AllocationTable({ plan, p }: { plan: Plan; p: Project }) {
+  const offers = new Map(p.offers.map((x) => [x.id, x]))
+  const source = (id: string | null) =>
+    id === null
+      ? 'My inventory'
+      : offers.get(id)?.kind === 'set'
+        ? setLabel(offers.get(id)!)
+        : offers.get(id)?.seller || id
+  const { query, setQuery, paging, results } = usePaged(
+    plan.allocations,
+    (a, q) =>
+      matches(p, a, q) ||
+      source(a.source).toLowerCase().includes(q) ||
+      matches(p, { ...a, color: a.actualColor }, q),
+  )
+  return (
+    <div class="inset">
+      <SearchBox value={query} set={setQuery} placeholder="Find a part, color or source" />
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Part</th>
+              <th>Color used</th>
+              <th>Source</th>
+              <th class="num">Qty</th>
+            </tr>
+          </thead>
+          <tbody>
+            {results.map((a) => (
+              <tr>
+                <td>
+                  <Part p={p} item={a} />
+                </td>
+                <td>
+                  <Color p={p} color={a.actualColor} />
+                  {a.color !== a.actualColor && <small>Hidden · requested {a.color}</small>}
+                </td>
+                <td>{source(a.source)}</td>
+                <td class="num">{a.qty}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {!results.length && <p class="hint">No matching allocations.</p>}
+      {paging}
+    </div>
+  )
+}
+
+function PlanCard({ c, comparison }: { c: Controls; comparison: Comparison }) {
+  const { plan, exactOnly } = comparison
+  const { project: p, show } = c
+  const [view, setView] = useState('')
+  const tabs: string[] = []
+  if (plan.mode === 'shopping') tabs.push('Purchases')
+  if (plan.missing) tabs.push('Missing')
+  if (plan.covered) tabs.push('Allocation')
+  if (plan.swapped) tabs.push('Color changes')
+  if (plan.leftovers.length) tabs.push('Leftovers')
+  const active = tabs.includes(view) ? view : tabs[0]
+  const savings =
+    exactOnly && !exactOnly.missing && !plan.missing ? exactOnly.total - plan.total : 0
+  return (
+    <section class="card plan-card">
+      <div class="plan-heading">
+        <div>
+          <h2>{plan.mode === 'shopping' ? 'Rebuild plan' : 'Inventory check'}</h2>
+          {!plan.missing ? (
+            <span class="covered">
+              <PackageCheck size={16} />
+              All {plan.required.toLocaleString('en-US')} pieces covered
+            </span>
+          ) : (
+            <span class="partial">
+              <TriangleAlert size={16} />
+              {plan.covered} of {plan.required} pieces covered
+            </span>
+          )}
+        </div>
+        <button class="dark" onClick={() => show({ kind: 'export' })}>
+          <FileDown />
+          Export plan
+        </button>
+      </div>
+      {plan.missing > 0 && (
+        <button class="missing-note" onClick={() => setView('Missing')}>
+          <Info size={17} />
+          {plural(plan.missing, 'piece')} still needed
+          {plan.mode === 'shopping' ? ' · excluded from the price' : ''}
+          <ChevronRight />
+        </button>
+      )}
+      {plan.swapped > 0 && (
+        <button class="swap-note" onClick={() => setView('Color changes')}>
+          <ArrowRightLeft />
+          {plural(plan.swapped, 'hidden color change')}
+          {savings > 0 ? ' · saving ' + formattedPrice(savings, p) : ''}
+          <ChevronRight />
+        </button>
+      )}
+      <div class="tabs">
+        {tabs.map((name) => (
+          <button key={name} onClick={() => setView(name)} aria-pressed={name === active}>
+            {name}
+            {name === 'Leftovers' && <span>{count(plan.leftovers)}</span>}
+            {name === 'Missing' && <span>{plan.missing}</span>}
+          </button>
+        ))}
+      </div>
+      {active === 'Purchases' && <Orders c={c} plan={plan} />}
+      {active === 'Allocation' && <AllocationTable plan={plan} p={p} />}
+      {active === 'Missing' && (
+        <div class="inset">
+          <p class="inline-label">
+            <List />
+            Still needed in the original colors
+          </p>
+          <PartTable p={p} rows={plan.shortfall} />
+        </div>
+      )}
+      {active === 'Leftovers' && (
+        <div class="inset">
+          <p class="inline-label">
+            <Layers />
+            Extra pieces from your purchases
+          </p>
+          <PartTable p={p} rows={plan.leftovers} />
+        </div>
+      )}
+      {active === 'Color changes' && (
+        <div class="inset">
+          <p class="inline-label">
+            <BrickWall />
+            Only quantities marked hidden can change color.
+          </p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Part</th>
+                  <th>Requested</th>
+                  <th>Plan uses</th>
+                  <th class="num">Qty</th>
+                </tr>
+              </thead>
+              <tbody>
+                {plan.allocations
+                  .filter((x) => x.actualColor !== x.color)
+                  .map((x) => (
+                    <tr>
+                      <td>
+                        <Part p={p} item={x} />
+                      </td>
+                      <td>
+                        <Color p={p} color={x.color} />
+                      </td>
+                      <td>
+                        <Color p={p} color={x.actualColor} />
+                      </td>
+                      <td class="num">{x.qty}</td>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+    </section>
+  )
+}
+
+export function Planner({
+  c,
+  result,
+  state,
+}: {
+  c: Controls
+  result?: Comparison
+  state: ComponentChildren
+}) {
+  return (
+    <>
+      {result ? <Hero c={c} comparison={result} /> : state}
+      <div class="workspace">
+        {result ? <PlanCard c={c} comparison={result} /> : <div class="placeholder" />}
+        <SettingsPanel c={c} />
+      </div>
+      <p class="footnote">
+        Based on your listed prices, stock and flat shipping per seller. Verify quotes before
+        buying.
+      </p>
+    </>
+  )
+}

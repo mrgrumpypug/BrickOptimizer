@@ -1,0 +1,38 @@
+{
+  "name": "brickoptimizer",
+  "version": "0.1.0",
+  "description": "Offline donor-set and loose-part rebuild planner",
+  "private": true,
+  "license": "SEE LICENSE IN LICENSE",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test tests/*.test.ts",
+    "typecheck": "tsc --noEmit",
+    "check": "npm run typecheck && npm test && npm run build",
+    "test:browser": "playwright test",
+    "plan": "node src/cli.ts",
+    "format": "prettier --write \"src/**/*.{ts,tsx,css}\" \"scripts/*.mjs\" \"tests/*.ts\" \"e2e/*.ts\" playwright.config.ts"
+  },
+  "dependencies": {
+    "@fontsource-variable/dm-sans": "6.0.0",
+    "@zip.js/zip.js": "2.29.0",
+    "highs": "1.16.1",
+    "lucide-preact": "1.96.0",
+    "papaparse": "5.7.2",
+    "preact": "11.3.0",
+    "saxes": "6.0.0"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@playwright/test": "1.66.1",
+    "@types/node": "24.19.5",
+    "@types/papaparse": "5.5.3",
+    "esbuild": "0.28.2",
+    "prettier": "^3.6.2",
+    "typescript": "7.1.2"
+  }
+}

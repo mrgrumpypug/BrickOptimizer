@@ -1,0 +1,288 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import init from 'highs'
+import { compare, optimize } from '../src/core/plan.ts'
+import type { Item, Need, Offer, Project } from '../src/core/project.ts'
+import { defaults, money, mergeRows, validateProject } from '../src/core/project.ts'
+
+const highs = await init()
+function part(part: string, qty = 1, color = 'red', hidden = 0): Need {
+  return { part, qty, color, ...(hidden ? { hidden } : {}) }
+}
+function set(id: string, price: number, items: Item[], opts: Partial<Offer> = {}): Offer {
+  return {
+    id,
+    name: id,
+    price,
+    items,
+    kind: 'set',
+    channel: 'local',
+    seller: 'store',
+    stock: 1,
+    shipping: 0,
+    ...opts,
+  }
+}
+function project(target: Need[], offers: Offer[] = [], owned: Item[] = []): Project {
+  return {
+    version: 1,
+    name: 'Test',
+    target,
+    offers,
+    owned,
+    catalog: 'custom',
+    currency: 'EUR',
+    settings: defaults(),
+  }
+}
+
+test('overlapping donor sets beat a greedy basket and buying the original set', () => {
+  const target = [...'ABCDEF'].map((x) => part(x))
+  const p = project(target, [
+    set('original', 1100, target),
+    set('greedy', 400, target.slice(0, 4)),
+    set('left', 380, [target[0], target[1], target[4], part('extra')]),
+    set('right', 380, [target[2], target[3], target[5]]),
+    ...target.map((x) => set(x.part, 250, [x], { kind: 'loose', seller: 'vendor', shipping: 35 })),
+  ])
+  const { plan, looseOnly } = compare(highs, p)
+  assert.equal(plan.status, 'complete')
+  assert.equal(plan.total, 760)
+  assert.deepEqual(
+    plan.orders[0].purchases.map((x) => x.id),
+    ['left', 'right'],
+  )
+  assert.deepEqual(plan.leftovers, [part('extra')])
+  assert.equal(looseOnly?.total, 1535)
+  p.settings.useSets = false
+  assert.equal(optimize(highs, p).total, 1535)
+})
+
+test('co-optimizes set copies, owned, loose and seller fees without double counting', () => {
+  const p = project(
+    [part('a', 5), part('b', 3)],
+    [
+      set('bundle', 130, [part('a', 2), part('b')], { stock: 2, shipping: 150 }),
+      set('same', 90, [part('b')], { kind: 'loose', shipping: 150, stock: 5 }),
+      set('cheap', 10, [part('b')], { kind: 'loose', channel: 'other', shipping: 100, stock: 5 }),
+    ],
+    [part('a'), part('unused', 2)],
+  )
+  const plan = optimize(highs, p)
+  assert.equal(plan.total, 500)
+  assert.equal(plan.shipping, 150)
+  assert.equal(plan.fromOwned, 1)
+  assert.equal(plan.fromLoose, 1)
+  assert.equal(plan.fromSets, 6)
+  assert.deepEqual(plan.ownedRemaining, [part('unused', 2)])
+  assert.equal(plan.orders[0].purchases[0].units, 2)
+  p.settings.useOwned = false
+  assert.deepEqual(optimize(highs, p).shortfall, [part('a')])
+  p.settings.disabledChannels = ['local']
+  assert.equal(optimize(highs, p).covered, 3)
+  p.settings.inventoryOnly = true
+  assert.equal(optimize(highs, p).total, 0)
+  assert.equal(optimize(highs, p).missing, 8)
+})
+
+test('hidden flexibility never steals a visible piece or substitutes a different size', () => {
+  const p = project(
+    [part('1x1', 5, 'blue', 4), part('1x1', 2)],
+    [
+      set('rare', 100, [part('1x1', 1, 'blue')], { stock: 5, kind: 'loose' }),
+      set('square', 1, [part('2x2')]),
+      set('common', 10, [part('1x1', 1, 'black')], { stock: 8, kind: 'loose' }),
+    ],
+    [part('1x1', 3)],
+  )
+  assert.equal(optimize(highs, p).total, 500)
+  p.settings.allowHiddenColors = true
+  const { plan, exactOnly } = compare(highs, p)
+  assert.equal(plan.total, 130)
+  assert.equal(plan.swapped, 4)
+  assert.equal(exactOnly?.total, 500)
+  assert.deepEqual(plan.loose, [part('1x1', 1, 'blue'), part('1x1', 3, 'black')])
+  assert.equal(plan.allocations.find((x) => x.color === 'red')?.qty, 2)
+  p.offers[0].stock = 0
+  assert.deepEqual(optimize(highs, p).shortfall, [part('1x1', 1, 'blue')])
+})
+
+test('equal cost favors exact colors, then fewer purchased pieces, even with zero prices', () => {
+  const p = project(
+    [part('1x1', 2, 'blue', 2)],
+    [
+      set('wrong', 0, [part('1x1', 2)]),
+      set('extra', 0, [part('1x1', 4, 'blue')]),
+      set('exact', 0, [part('1x1', 2, 'blue')]),
+    ],
+  )
+  p.settings.allowHiddenColors = true
+  const plan = optimize(highs, p)
+  assert.deepEqual(
+    plan.orders[0].purchases.map((x) => x.id),
+    ['exact'],
+  )
+  assert.equal(plan.total, 0)
+})
+
+test('missing stock has an explicit quantity, never a zero-cost complete route', () => {
+  const p = project([part('a', 3), part('b', 2)], [set('x', 10, [part('b')])])
+  const plan = optimize(highs, p)
+  assert.equal(plan.status, 'partial')
+  assert.equal(plan.missing, 4)
+  assert.deepEqual(plan.shortfall, [part('a', 3), part('b')])
+  assert.equal(plan.total, 10)
+  p.settings.useSets = false
+  assert.equal(optimize(highs, p).missing, 5)
+  assert.deepEqual(optimize(highs, p).orders, [])
+})
+
+test('minor units, IDs, numeric checks and duplicates', () => {
+  assert.equal(money('0.29'), 29)
+  assert.equal(money('12,3'), 1230)
+  for (const x of ['.00', '1.235', '1e3', '1,234.50', '-2', 'NaN', '', '999999999999999.99']) {
+    assert.throws(() => money(x))
+  }
+  assert.deepEqual(mergeRows([part('01'), part('1'), part('01', 2, 'red', 1)], 'custom', true), [
+    part('01', 3, 'red', 1),
+    part('1'),
+  ])
+  assert.throws(() => validateProject(project([part('a', 1, 'red', 2)])), /hidden/)
+  assert.throws(() => validateProject(project([part('a', -1)])), /quantity/)
+  const offer = set('x', 10, [part('a')])
+  for (const bad of [
+    { stock: -1 },
+    { stock: 1.5 },
+    { price: -1 },
+    { price: Infinity },
+    { items: [] },
+    { shipping: -1 },
+  ]) {
+    assert.throws(() => validateProject(project([part('a')], [{ ...offer, ...bad }])))
+  }
+  assert.throws(() => validateProject(project([part('a')], [offer, offer])), /Duplicate/)
+  assert.throws(
+    () => validateProject(project([part('a')], [offer, { ...offer, id: 'y', shipping: 5 }])),
+    /one shipping fee/,
+  )
+})
+
+// A deliberately independent oracle enumerates every possible basket. Each
+// physical piece can match only one demand slot, via bipartite augmenting paths.
+function evaluate(p: Project, copies: number[]) {
+  const sources: Item[] = []
+  let cost = 0,
+    pieces = 0
+  const sellers = new Set<string>()
+  const unpack = (rows: Item[]) =>
+    rows.forEach((x) => {
+      for (let i = 0; i < x.qty; i++) sources.push(x)
+    })
+  if (p.settings.useOwned) unpack(p.owned)
+  copies.forEach((units, i) => {
+    if (!units) return
+    const o = p.offers[i]
+    const key = JSON.stringify([o.channel, o.seller])
+    cost += o.price * units + (sellers.has(key) ? 0 : o.shipping)
+    sellers.add(key)
+    const start = sources.length
+    for (let n = 0; n < units; n++) unpack(o.items)
+    pieces += sources.length - start
+  })
+  const slots: { part: string; color: string; flex: boolean }[] = []
+  for (const t of p.target)
+    for (let j = 0; j < t.qty; j++) {
+      slots.push({
+        part: t.part,
+        color: t.color,
+        flex: p.settings.allowHiddenColors && j < (t.hidden || 0),
+      })
+    }
+  const assignment = new Map<number, number>()
+  function attach(slot: number, visited: Set<number>, allowSwap: boolean): boolean {
+    const t = slots[slot]
+    for (const [i, s] of sources.entries()) {
+      if (visited.has(i) || s.part !== t.part || (s.color !== t.color && !(allowSwap && t.flex)))
+        continue
+      visited.add(i)
+      const other = assignment.get(i)
+      if (other === undefined || attach(other, visited, allowSwap)) {
+        assignment.set(i, slot)
+        return true
+      }
+    }
+    return false
+  }
+  slots.forEach((_, i) => attach(i, new Set(), false))
+  const exact = assignment.size
+  assignment.clear()
+  slots.forEach((_, i) => attach(i, new Set(), true))
+  return [-assignment.size, cost, 0 - exact, pieces]
+}
+
+function oracle(p: Project) {
+  let best: number[] | undefined
+  const chosen: number[] = []
+  function visit(index: number) {
+    if (index === p.offers.length) {
+      const metrics = evaluate(p, chosen)
+      const n = best ? metrics.findIndex((v, i) => v !== best![i]) : -1
+      if (!best || (n >= 0 && metrics[n] < best[n])) best = metrics
+      return
+    }
+    const o = p.offers[index]
+    const enabled =
+      !p.settings.inventoryOnly &&
+      (o.kind === 'set' ? p.settings.useSets : p.settings.useLoose) &&
+      !p.settings.disabledChannels.includes(o.channel)
+    for (let i = 0; i <= (enabled ? o.stock : 0); i++) {
+      chosen[index] = i
+      visit(index + 1)
+    }
+  }
+  visit(0)
+  return best
+}
+
+test('agrees with exhaustive baskets and per-piece matching on 250 seeded markets', () => {
+  let seed = 41072
+  const draw = (n: number) => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+    return Math.floor((seed / 4294967296) * n)
+  }
+  const randomPart = () => part(String(draw(2)), 1 + draw(2), String(draw(3)))
+  for (let trial = 0; trial < 250; trial++) {
+    const target = Array.from({ length: 1 + draw(5) }, () => {
+      const x = randomPart()
+      return { ...x, hidden: draw(x.qty + 1) }
+    })
+    const offers = Array.from({ length: 1 + draw(5) }, (_, i) => {
+      const seller = String(draw(2))
+      const loose = draw(3) === 0
+      return set(
+        String(i),
+        draw(8),
+        loose ? [{ ...randomPart(), qty: 1 }] : [randomPart(), randomPart()],
+        {
+          seller,
+          shipping: seller === '1' ? 3 : 0,
+          channel: String(draw(2)),
+          stock: 1 + draw(2),
+          kind: loose ? 'loose' : 'set',
+        },
+      )
+    })
+    const p = project(target, offers, [randomPart()])
+    p.settings.allowHiddenColors = !!draw(2)
+    if (!draw(4)) p.settings.disabledChannels = ['1']
+    p.settings.useOwned = !!draw(3)
+    const out = optimize(highs, p)
+    const actual = [
+      -out.covered,
+      out.total,
+      out.swapped - out.covered,
+      out.fromLoose + out.fromSets + out.leftovers.reduce((s, x) => s + x.qty, 0),
+    ]
+    assert.deepEqual(actual, oracle(p), 'Trial ' + trial + ' ' + JSON.stringify(p))
+  }
+})

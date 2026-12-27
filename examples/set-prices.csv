@@ -1,0 +1,4 @@
+file,set_num,id,name,channel,seller,price,stock,shipping,currency
+560523.ldr,560523,560523,Coastal Cottage,Local stores,Harbor Toys,12.90,1,0.00,EUR
+89520.ldr,89520,89520,Signal Station,Local stores,Harbor Toys,7.95,1,0.00,EUR
+74123.ldr,74123,74123,Harbor Tug,Local stores,Harbor Toys,3.95,1,0.00,EUR

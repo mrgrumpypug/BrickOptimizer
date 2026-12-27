@@ -1,0 +1,113 @@
+catalog,currency,kind,id,name,channel,seller,price,stock,shipping,part,color,qty
+ldraw,EUR,loose,M000,3001 / 71,Marketplace,Brick Bay,0.56,13,3.49,3001,71,1
+ldraw,EUR,loose,P000,3001 / 71,Pick a Brick,Parts counter,0.61,20,4.75,3001,71,1
+ldraw,EUR,loose,M001,3001 / 72,Marketplace,Brick Bay,0.57,13,3.49,3001,72,1
+ldraw,EUR,loose,P001,3001 / 72,Pick a Brick,Parts counter,0.63,20,4.75,3001,72,1
+ldraw,EUR,loose,M002,3003 / 14,Marketplace,Brick Bay,0.58,4,3.49,3003,14,1
+ldraw,EUR,loose,P002,3003 / 14,Pick a Brick,Parts counter,0.65,11,4.75,3003,14,1
+ldraw,EUR,loose,M003,3003 / 71,Marketplace,Brick Bay,0.58,12,3.49,3003,71,1
+ldraw,EUR,loose,P003,3003 / 71,Pick a Brick,Parts counter,0.66,19,4.75,3003,71,1
+ldraw,EUR,loose,M004,3004 / 0,Marketplace,Brick Bay,0.20,7,3.49,3004,0,1
+ldraw,EUR,loose,P004,3004 / 0,Pick a Brick,Parts counter,0.29,14,4.75,3004,0,1
+ldraw,EUR,loose,M005,3004 / 15,Marketplace,Brick Bay,0.35,14,3.49,3004,15,1
+ldraw,EUR,loose,P005,3004 / 15,Pick a Brick,Parts counter,0.45,21,4.75,3004,15,1
+ldraw,EUR,loose,M006,3004 / 33,Marketplace,Brick Bay,0.34,4,3.49,3004,33,1
+ldraw,EUR,loose,P006,3004 / 33,Pick a Brick,Parts counter,0.45,11,4.75,3004,33,1
+ldraw,EUR,loose,M007,3004 / 4,Marketplace,Brick Bay,0.24,11,3.49,3004,4,1
+ldraw,EUR,loose,P007,3004 / 4,Pick a Brick,Parts counter,0.36,18,4.75,3004,4,1
+ldraw,EUR,loose,M008,3004 / 46,Marketplace,Brick Bay,0.84,7,3.49,3004,46,1
+ldraw,EUR,loose,P008,3004 / 46,Pick a Brick,Parts counter,0.97,14,4.75,3004,46,1
+ldraw,EUR,loose,M009,3004 / 70,Marketplace,Brick Bay,0.33,5,3.49,3004,70,1
+ldraw,EUR,loose,P009,3004 / 70,Pick a Brick,Parts counter,0.47,12,4.75,3004,70,1
+ldraw,EUR,loose,M010,3005 / 0,Marketplace,Brick Bay,0.21,8,3.49,3005,0,1
+ldraw,EUR,loose,P010,3005 / 0,Pick a Brick,Parts counter,0.36,15,4.75,3005,0,1
+ldraw,EUR,loose,M011,3005 / 15,Marketplace,Brick Bay,0.36,11,3.49,3005,15,1
+ldraw,EUR,loose,P011,3005 / 15,Pick a Brick,Parts counter,0.52,18,4.75,3005,15,1
+ldraw,EUR,loose,M012,3005 / 19,Marketplace,Brick Bay,0.21,19,3.49,3005,19,1
+ldraw,EUR,loose,P012,3005 / 19,Pick a Brick,Parts counter,0.38,26,4.75,3005,19,1
+ldraw,EUR,loose,M013,3005 / 2,Marketplace,Brick Bay,0.23,4,3.49,3005,2,1
+ldraw,EUR,loose,P013,3005 / 2,Pick a Brick,Parts counter,0.28,11,4.75,3005,2,1
+ldraw,EUR,loose,M014,3005 / 288,Marketplace,Brick Bay,0.24,5,3.49,3005,288,1
+ldraw,EUR,loose,P014,3005 / 288,Pick a Brick,Parts counter,0.30,12,4.75,3005,288,1
+ldraw,EUR,loose,M015,3005 / 33,Marketplace,Brick Bay,2.19,9,3.49,3005,33,1
+ldraw,EUR,loose,P015,3005 / 33,Pick a Brick,Parts counter,2.26,16,4.75,3005,33,1
+ldraw,EUR,loose,M016,3005 / 70,Marketplace,Brick Bay,0.34,12,3.49,3005,70,1
+ldraw,EUR,loose,P016,3005 / 70,Pick a Brick,Parts counter,0.42,19,4.75,3005,70,1
+ldraw,EUR,loose,M017,3005 / 72,Marketplace,Brick Bay,0.36,4,3.49,3005,72,1
+ldraw,EUR,loose,P017,3005 / 72,Pick a Brick,Parts counter,0.45,11,4.75,3005,72,1
+ldraw,EUR,loose,M018,3009 / 19,Marketplace,Brick Bay,0.25,5,3.49,3009,19,1
+ldraw,EUR,loose,P018,3009 / 19,Pick a Brick,Parts counter,0.35,12,4.75,3009,19,1
+ldraw,EUR,loose,M019,3010 / 15,Marketplace,Brick Bay,0.47,11,3.49,3010,15,1
+ldraw,EUR,loose,P019,3010 / 15,Pick a Brick,Parts counter,0.58,18,4.75,3010,15,1
+ldraw,EUR,loose,M020,3010 / 4,Marketplace,Brick Bay,0.55,11,3.49,3010,4,1
+ldraw,EUR,loose,P020,3010 / 4,Pick a Brick,Parts counter,0.67,18,4.75,3010,4,1
+ldraw,EUR,loose,M021,3010 / 72,Marketplace,Brick Bay,0.47,7,3.49,3010,72,1
+ldraw,EUR,loose,P021,3010 / 72,Pick a Brick,Parts counter,0.60,14,4.75,3010,72,1
+ldraw,EUR,loose,M022,3020 / 4,Marketplace,Brick Bay,0.46,5,3.49,3020,4,1
+ldraw,EUR,loose,P022,3020 / 4,Pick a Brick,Parts counter,0.60,12,4.75,3020,4,1
+ldraw,EUR,loose,M023,3020 / 72,Marketplace,Brick Bay,0.57,8,3.49,3020,72,1
+ldraw,EUR,loose,P023,3020 / 72,Pick a Brick,Parts counter,0.72,15,4.75,3020,72,1
+ldraw,EUR,loose,M024,3021 / 70,Marketplace,Brick Bay,0.31,5,3.49,3021,70,1
+ldraw,EUR,loose,P024,3021 / 70,Pick a Brick,Parts counter,0.47,12,4.75,3021,70,1
+ldraw,EUR,loose,M025,3022 / 0,Marketplace,Brick Bay,0.19,4,3.49,3022,0,1
+ldraw,EUR,loose,P025,3022 / 0,Pick a Brick,Parts counter,0.36,11,4.75,3022,0,1
+ldraw,EUR,loose,M026,3022 / 4,Marketplace,Brick Bay,0.23,4,3.49,3022,4,1
+ldraw,EUR,loose,P026,3022 / 4,Pick a Brick,Parts counter,0.28,11,4.75,3022,4,1
+ldraw,EUR,loose,M027,3023 / 1,Marketplace,Brick Bay,0.21,5,3.49,3023,1,1
+ldraw,EUR,loose,P027,3023 / 1,Pick a Brick,Parts counter,0.27,12,4.75,3023,1,1
+ldraw,EUR,loose,M028,3023 / 15,Marketplace,Brick Bay,0.35,9,3.49,3023,15,1
+ldraw,EUR,loose,P028,3023 / 15,Pick a Brick,Parts counter,0.42,16,4.75,3023,15,1
+ldraw,EUR,loose,M029,3023 / 3,Marketplace,Brick Bay,0.23,7,3.49,3023,3,1
+ldraw,EUR,loose,P029,3023 / 3,Pick a Brick,Parts counter,0.31,14,4.75,3023,3,1
+ldraw,EUR,loose,M030,3023 / 71,Marketplace,Brick Bay,0.34,4,3.49,3023,71,1
+ldraw,EUR,loose,P030,3023 / 71,Pick a Brick,Parts counter,0.43,11,4.75,3023,71,1
+ldraw,EUR,loose,M031,3024 / 0,Marketplace,Brick Bay,0.21,4,3.49,3024,0,1
+ldraw,EUR,loose,P031,3024 / 0,Pick a Brick,Parts counter,0.31,11,4.75,3024,0,1
+ldraw,EUR,loose,M032,3024 / 14,Marketplace,Brick Bay,0.35,5,3.49,3024,14,1
+ldraw,EUR,loose,P032,3024 / 14,Pick a Brick,Parts counter,0.46,12,4.75,3024,14,1
+ldraw,EUR,loose,M033,3024 / 15,Marketplace,Brick Bay,0.36,8,3.49,3024,15,1
+ldraw,EUR,loose,P033,3024 / 15,Pick a Brick,Parts counter,0.48,15,4.75,3024,15,1
+ldraw,EUR,loose,M034,3024 / 2,Marketplace,Brick Bay,0.23,7,3.49,3024,2,1
+ldraw,EUR,loose,P034,3024 / 2,Pick a Brick,Parts counter,0.36,14,4.75,3024,2,1
+ldraw,EUR,loose,M035,3024 / 4,Marketplace,Brick Bay,0.25,4,3.49,3024,4,1
+ldraw,EUR,loose,P035,3024 / 4,Pick a Brick,Parts counter,0.39,11,4.75,3024,4,1
+ldraw,EUR,loose,M036,3024 / 70,Marketplace,Brick Bay,0.34,7,3.49,3024,70,1
+ldraw,EUR,loose,P036,3024 / 70,Pick a Brick,Parts counter,0.49,14,4.75,3024,70,1
+ldraw,EUR,loose,M037,3024 / 71,Marketplace,Brick Bay,0.35,16,3.49,3024,71,1
+ldraw,EUR,loose,P037,3024 / 71,Pick a Brick,Parts counter,0.51,23,4.75,3024,71,1
+ldraw,EUR,loose,M038,3024 / 72,Marketplace,Brick Bay,0.36,23,3.49,3024,72,1
+ldraw,EUR,loose,P038,3024 / 72,Pick a Brick,Parts counter,0.53,30,4.75,3024,72,1
+ldraw,EUR,loose,M039,3031 / 0,Marketplace,Brick Bay,0.53,4,3.49,3031,0,1
+ldraw,EUR,loose,P039,3031 / 0,Pick a Brick,Parts counter,0.58,11,4.75,3031,0,1
+ldraw,EUR,loose,M040,3031 / 4,Marketplace,Brick Bay,0.57,4,3.49,3031,4,1
+ldraw,EUR,loose,P040,3031 / 4,Pick a Brick,Parts counter,0.63,11,4.75,3031,4,1
+ldraw,EUR,loose,M041,3034 / 4,Marketplace,Brick Bay,1.07,5,3.49,3034,4,1
+ldraw,EUR,loose,P041,3034 / 4,Pick a Brick,Parts counter,1.14,12,4.75,3034,4,1
+ldraw,EUR,loose,M042,3035 / 28,Marketplace,Brick Bay,0.94,8,3.49,3035,28,1
+ldraw,EUR,loose,P042,3035 / 28,Pick a Brick,Parts counter,1.02,15,4.75,3035,28,1
+ldraw,EUR,loose,M043,3035 / 321,Marketplace,Brick Bay,1.02,15,3.49,3035,321,1
+ldraw,EUR,loose,P043,3035 / 321,Pick a Brick,Parts counter,1.11,22,4.75,3035,321,1
+ldraw,EUR,loose,M044,3035 / 72,Marketplace,Brick Bay,1.00,8,3.49,3035,72,1
+ldraw,EUR,loose,P044,3035 / 72,Pick a Brick,Parts counter,1.10,15,4.75,3035,72,1
+ldraw,EUR,loose,M045,3460 / 4,Marketplace,Brick Bay,0.49,12,3.49,3460,4,1
+ldraw,EUR,loose,P045,3460 / 4,Pick a Brick,Parts counter,0.60,19,4.75,3460,4,1
+ldraw,EUR,loose,M046,3623 / 2,Marketplace,Brick Bay,0.33,7,3.49,3623,2,1
+ldraw,EUR,loose,P046,3623 / 2,Pick a Brick,Parts counter,0.45,14,4.75,3623,2,1
+ldraw,EUR,loose,M047,3623 / 288,Marketplace,Brick Bay,0.34,11,3.49,3623,288,1
+ldraw,EUR,loose,P047,3623 / 288,Pick a Brick,Parts counter,0.47,18,4.75,3623,288,1
+ldraw,EUR,loose,M048,3623 / 71,Marketplace,Brick Bay,0.26,7,3.49,3623,71,1
+ldraw,EUR,loose,P048,3623 / 71,Pick a Brick,Parts counter,0.40,14,4.75,3623,71,1
+ldraw,EUR,loose,M049,3710 / 1,Marketplace,Brick Bay,0.24,12,3.49,3710,1,1
+ldraw,EUR,loose,P049,3710 / 1,Pick a Brick,Parts counter,0.39,19,4.75,3710,1,1
+ldraw,EUR,loose,M050,3710 / 19,Marketplace,Brick Bay,0.23,6,3.49,3710,19,1
+ldraw,EUR,loose,P050,3710 / 19,Pick a Brick,Parts counter,0.39,13,4.75,3710,19,1
+ldraw,EUR,loose,M051,3710 / 3,Marketplace,Brick Bay,0.26,12,3.49,3710,3,1
+ldraw,EUR,loose,P051,3710 / 3,Pick a Brick,Parts counter,0.43,19,4.75,3710,3,1
+ldraw,EUR,loose,M052,3795 / 72,Marketplace,Brick Bay,1.00,7,3.49,3795,72,1
+ldraw,EUR,loose,P052,3795 / 72,Pick a Brick,Parts counter,1.05,14,4.75,3795,72,1
+ldraw,EUR,loose,M053,3958 / 0,Marketplace,Brick Bay,0.96,5,3.49,3958,0,1
+ldraw,EUR,loose,P053,3958 / 0,Pick a Brick,Parts counter,1.02,12,4.75,3958,0,1
+ldraw,EUR,loose,M054,3958 / 15,Marketplace,Brick Bay,0.92,5,3.49,3958,15,1
+ldraw,EUR,loose,P054,3958 / 15,Pick a Brick,Parts counter,0.99,12,4.75,3958,15,1
+ldraw,EUR,loose,M055,3958 / 72,Marketplace,Brick Bay,0.92,4,3.49,3958,72,1
+ldraw,EUR,loose,P055,3958 / 72,Pick a Brick,Parts counter,1.00,11,4.75,3958,72,1
