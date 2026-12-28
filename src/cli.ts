@@ -8,6 +8,8 @@ import { pack } from './core/workspace.ts'
 import { reader } from './live/remote.ts'
 import { search } from './live/search.ts'
 import {
+  activeBill,
+  count,
   catalogs,
   currencies,
   defaults,
@@ -21,6 +23,8 @@ import { matchDonors } from './formats/donors.ts'
 import { matchCatalog } from './formats/catalog.ts'
 import { importBill, decode } from './formats/import.ts'
 import { billCSV, parseOffers } from './formats/tables.ts'
+import { addQuote, sourcing, batches } from './formats/sourcing.ts'
+import { setEstimate } from './formats/estimates.ts'
 import { wantedXML } from './formats/wanted.ts'
 import { allocationCSV, buildBill, looseCSV, purchaseCSV, remainingBill } from './formats/report.ts'
 
@@ -28,6 +32,7 @@ const help = [
   'BrickOptimizer · local sourcing planner',
   '',
   'node src/cli.ts examples/demo.json',
+  'node src/cli.ts --set 40768 --model-only --format orders',
   'node src/cli.ts --set 75192 --delivery home --rebuild --format orders',
   'node src/cli.ts target.csv --owned owned.csv --offers offers.csv --currency EUR',
   'node src/cli.ts design.io --inventory-only --format remaining',
@@ -37,6 +42,9 @@ const help = [
   '--delivery  home (default) or pickup, only with --set',
   '--version   Inventory version with --set (default newest)',
   '--rebuild   Exclude the complete original set from a catalog lookup',
+  '--model-only  Omit figure assemblies and sticker sheets and exclude the original',
+  '--quote     Local JSON for one EU shop delivered to CZ, repeat per seller',
+  '--estimate  Local CZK basket comparison JSON, repeat per estimate',
   '--new-only  Exclude used and unspecified condition',
   '--budget    Maximum delivered spend in decimal currency, or unlimited',
   '--catalog   custom, ldraw, bricklink or rebrickable for generic CSV input',
@@ -52,6 +60,11 @@ const help = [
   '--inventory-only, --no-sets, --no-loose, --no-owned',
   '--format    json (default), project, snapshot, orders, allocation, build, remaining, missing, unavailable, loose, xml',
   '',
+  'Market exports with a Czech lookup',
+  '--format    bricklink (mapped XML), brickowl (guest CSV), wishlist (Rebrickable), pick (one order)',
+  '--scope     target (default), missing or unavailable for bricklink, brickowl and wishlist',
+  '--batch     One-based batch number for brickowl or pick, required if there are several',
+  '',
   'Only JSON and project output retain every input or plan field. CSV amounts use decimal currency.',
   'Remaining includes loose purchases and missing pieces. XML requires BrickLink IDs.',
 ].join('\n')
@@ -65,6 +78,11 @@ async function run() {
       budget: { type: 'string' },
       rebuild: { type: 'boolean' },
       'new-only': { type: 'boolean' },
+      'model-only': { type: 'boolean' },
+      quote: { type: 'string', multiple: true },
+      estimate: { type: 'string', multiple: true },
+      scope: { type: 'string' },
+      batch: { type: 'string' },
       catalog: { type: 'string' },
       currency: { type: 'string' },
       owned: { type: 'string' },
@@ -92,6 +110,16 @@ async function run() {
   if (positionals.length !== (v.set === undefined ? 1 : 0)) throw new Error(help)
   if (v.set === undefined && (v.version !== undefined || v.delivery !== undefined))
     throw new Error('Use --delivery and --version with --set.')
+  const marketList = ['bricklink', 'brickowl', 'wishlist'].includes(v.format)
+  if (
+    v.scope !== undefined &&
+    (!marketList || !['target', 'missing', 'unavailable'].includes(v.scope))
+  )
+    throw new Error(
+      'Use --scope target, missing or unavailable with bricklink, brickowl or wishlist.',
+    )
+  if (v.batch !== undefined && !['brickowl', 'pick'].includes(v.format))
+    throw new Error('Use --batch with brickowl or pick.')
   const [file] = positionals
   let project: Project
   if (v.set !== undefined) {
@@ -189,7 +217,16 @@ async function run() {
     }
   }
   if (v.flex && v.strict) throw new Error('Choose either --strict or --flex.')
+  for (const path of v.quote || [])
+    project = addQuote(project, JSON.parse(decode(await readFile(path))))
+  for (const path of v.estimate || [])
+    project = setEstimate(project, JSON.parse(decode(await readFile(path))))
   const s = project.settings
+  if (v['model-only']) {
+    if (!project.lookup) throw new Error('Use --model-only with --set or a saved lookup.')
+    s.buildOnly = true
+    s.includeOriginal = false
+  }
   if (v.rebuild) {
     if (!project.lookup) throw new Error('Use --rebuild with --set or a saved lookup.')
     s.includeOriginal = false
@@ -221,13 +258,48 @@ async function run() {
       ),
     )
   }
+  function partBatch(files: { data: string }[]) {
+    if (!files.length) throw new Error('No matching lines to export.')
+    if (files.length > 1 && v.batch === undefined)
+      throw new Error('Choose --batch 1 through ' + files.length + '.')
+    const page = numberField(v.batch ?? '1', 'batch number', 1)
+    if (!files[page - 1]) throw new Error('Batch number out of range.')
+    console.error('Batch ' + page + ' of ' + files.length + '.')
+    return process.stdout.write(files[page - 1].data)
+  }
+  function exportMarket(items: Project['target']) {
+    if (!project.lookup) throw new Error('Choose a saved lookup or --set for a market list.')
+    if (!items.length) throw new Error('No pieces to export.')
+    const list = sourcing(project, items)
+    if (v.format === 'wishlist') return process.stdout.write(list.wishlist)
+    const missing = v.format === 'bricklink' ? list.blMissing : list.noElement
+    if (missing.length)
+      console.error(
+        'Omitted ' +
+          count(missing) +
+          ' of ' +
+          count(items) +
+          ' pieces without an exact mapping. Review the full bill.',
+      )
+    if (v.format === 'brickowl') return partBatch(list.check)
+    if (!list.qty) throw new Error('No exact BrickLink part and color matches.')
+    return process.stdout.write(list.xml)
+  }
+  if (marketList && (!v.scope || v.scope === 'target')) return exportMarket(activeBill(project))
   const result = compare(await init(), project)
   const p = result.plan
   if (p.missing)
     console.error(
       'Partial plan. ' + p.missing + ' of ' + p.required + ' pieces are missing and unpriced.',
     )
+  if (marketList) {
+    if (v.scope === 'missing') return exportMarket(p.shortfall)
+    if (!p.stockShortfall) throw new Error('Use --strict for unavailable colors.')
+    return exportMarket(p.stockShortfall)
+  }
   switch (v.format) {
+    case 'pick':
+      return partBatch(batches(p))
     case 'json':
       return console.log(JSON.stringify(result, null, 2))
     case 'orders':

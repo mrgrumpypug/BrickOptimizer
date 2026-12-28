@@ -103,7 +103,38 @@ test.beforeAll(async () => {
         )
         signal.throwIfAborted()
       }
-      return fixture(query)
+      const project = fixture(query)
+      if (query.set === '10001-1') {
+        const data = project.lookup!
+        data.mappings = [
+          { part: 'a', color: '11', element: '101', bricklink: ['fixture', '7'] },
+          { part: 'b', color: '0', element: '102' },
+        ]
+        data.assemblies = [{ number: 'fig-100', qty: 1, items: [last] }]
+        data.figures = 1
+        data.fixing = { date: '2026-03-01', rates: { EUR: [25, 1] } }
+        project.offers = [
+          project.offers[0],
+          {
+            id: 'PAB-101',
+            name: 'Element 101',
+            seller: 'Pick a Brick',
+            channel: 'Pick a Brick',
+            items: [{ ...first, qty: 1 }],
+            condition: 'new',
+            kind: 'loose',
+            price: 500,
+            shipping: 500,
+            service: 500,
+            waiveServiceAt: 900,
+            threshold: 2000,
+            stock: 2,
+            elementId: '101',
+            maxLines: 200,
+          },
+        ]
+      }
+      return project
     },
   )
   app.listen(0, '127.0.0.1')
@@ -242,5 +273,118 @@ test('System follows device changes. Manual choices persist. Dark and light layo
   await expect(root).toHaveCSS('color-scheme', 'dark')
   await page.emulateMedia({ colorScheme: 'light' })
   await expect(root).toHaveCSS('color-scheme', 'light')
+  expect(calls).toHaveLength(1)
+})
+
+test('local EU seller quote fills a gap, survives refresh and respects scopes and channels', async ({
+  page,
+}) => {
+  const field = page.getByLabel('Set number', { exact: true })
+  const button = (name: string | RegExp) =>
+    page.getByRole('button', { name, exact: typeof name === 'string' })
+  const total = page.locator('.cost > strong')
+  await field.fill('10001')
+  await field.press('Enter')
+  await expect(page.getByText('Test Observatory', { exact: true })).toBeVisible()
+  await expect(total).toHaveText('100 Kč')
+  await button(/Donors \+ loose/).click()
+  await expect(total).toHaveText('15 Kč')
+  await expect(page.locator('.market-margin')).toContainText('85 Kč')
+  await button(/^BrickLink/).click()
+  const modal = page.getByRole('dialog')
+  await expect(modal).toContainText('1 piece without a safe part and color match')
+  await modal.getByLabel('Parts to look for').selectOption('target')
+  const download = page.waitForEvent('download')
+  await button(/Wanted List · 2/).click()
+  const xml = await readFile(await (await download).path(), 'utf8')
+  expect(xml).toContain('<ITEMID>fixture</ITEMID>')
+  expect(xml).toContain('<COLOR>7</COLOR>')
+  await button('Add EU quote').click()
+  await modal.getByLabel('Seller', { exact: true }).fill('Test retailer')
+  await modal.getByLabel('Ships from').selectOption('DE')
+  await modal.getByLabel('Currency').selectOption('EUR')
+  await modal.getByLabel('Shipping to CZ').fill('0.45')
+  await modal.getByLabel('Unit price').fill('1')
+  await modal.getByRole('checkbox').check()
+  await button('Include quote').click()
+  await expect(total).toHaveText('51.25 Kč')
+  await expect(page.locator('.market-margin')).toContainText('48.75 Kč')
+  await expect(page.getByText('All 3 pieces covered')).toBeVisible()
+  const sellerCSV = page.waitForEvent('download')
+  await button(/Test retailer · 1 listing · CSV/).click()
+  const file = await sellerCSV
+  expect(file.suggestedFilename()).toContain('Test-retailer.csv')
+  expect((await readFile(await file.path(), 'utf8')).trim().split(/\r?\n/)).toEqual([
+    'Part,Color,Quantity,Condition',
+    'b,0,1,N',
+  ])
+  await button('Search again').click()
+  await expect(page.getByText('Opened 10001-1.')).toBeVisible()
+  await expect(total).toHaveText('51.25 Kč')
+  await page.reload()
+  await expect(total).toHaveText('51.25 Kč')
+  await button('Model only').click()
+  await expect(total).toHaveText('15 Kč')
+  await expect(page.locator('.market-scope')).toContainText('1 piece excluded')
+  const order = page.waitForEvent('download')
+  await button(/Order 1 · 1 element · CSV/).click()
+  expect(await readFile(await (await order).path(), 'utf8')).toMatch(/elementId,quantity\s+101,2/)
+  await button('Full set').click()
+  await expect(total).toHaveText('51.25 Kč')
+  await button(/^BrickLink/).click()
+  await button('Remove quote').click()
+  await expect(total).toHaveText('15 Kč')
+  expect(calls.map((x) => x.set)).toEqual(['10001-1', '10001-1'])
+})
+
+test('guest price imports never fill stock and retain exact coverage on a phone', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 770 })
+  const field = page.getByLabel('Set number', { exact: true })
+  const button = (name: string | RegExp) =>
+    page.getByRole('button', { name, exact: typeof name === 'string' })
+  await field.fill('10001')
+  await field.press('Enter')
+  await button(/Donors \+ loose/).click()
+  await button(/^Brick Owl/).click()
+  const modal = page.getByRole('dialog')
+  await modal.getByLabel('Parts to look for').selectOption('target')
+  const download = page.waitForEvent('download')
+  await button(/Wishlist · 3/).click()
+  expect(await readFile(await (await download).path(), 'utf8')).toContain('Part,Color,Quantity')
+  await page.keyboard.press('Escape')
+  await button(/^EU baskets/).click()
+  const field2 = modal.getByLabel(/Paste a CZK/)
+  await field2.fill('not a summary')
+  await button('Read summary').click()
+  await expect(modal.getByRole('alert')).toBeVisible()
+  await field2.fill(
+    'incl. shipping · 2 stores Total cost of parts Kč 60.00 Estimated shipping cost Kč 10.00 Total cost Kč 70.00 Assigned 2/2 part types, 3/3 items.',
+  )
+  await button('Read summary').click()
+  await expect(modal.getByLabel('Total including shipping')).toHaveValue('70.00')
+  await modal.getByLabel('EU sellers only').check()
+  await button('Save estimate').click()
+  await expect(page.locator('.market-estimate')).toContainText('30 Kč under whole set')
+  await expect(page.locator('.market-estimate')).toContainText('EU only')
+  await expect(page.locator('.cost > strong')).toHaveText('15 Kč')
+  await expect(page.locator('.market-margin')).toContainText('1 missing piece')
+  await page.reload()
+  await expect(page.locator('.market-estimate')).toContainText('3 of 3 pieces')
+  for (const width of [320, 390, 800, 1024, 1366]) {
+    await page.setViewportSize({ width, height: 800 })
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      ),
+    ).toBeLessThanOrEqual(1)
+  }
+  await button('Model only').click()
+  await expect(page.locator('.market-estimate')).toHaveCount(0)
+  await button('Full set').click()
+  await button(/^EU baskets/).click()
+  await button('Remove estimate').click()
+  await expect(page.locator('.market-estimate')).toHaveCount(0)
   expect(calls).toHaveLength(1)
 })

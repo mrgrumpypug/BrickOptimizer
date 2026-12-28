@@ -1,10 +1,45 @@
 import type { Highs } from 'highs'
-import { count, itemKey, safe, sellerKey } from './project.ts'
+import { count, itemKey, safe, sellerKey, shippingDue, orderTerms } from './project.ts'
 import type { Item, Need, Offer } from './project.ts'
 
 type Terms = Map<number, number>
 type Supply = { owned: number; available: number; terms: Terms }
-type Selection = { offer: Offer; units: number }
+type Selection = { offer: Offer; units: number; batch: number }
+
+/** Balance spend across the minimum number of carts. This is only a certificate
+ * attempt, never an approximate substitute for the optimal price. */
+function packOrders(selected: Selection[]) {
+  const groups = new Map<string, Selection[]>()
+  for (const s of selected) {
+    if (!s.offer.maxLines) continue
+    const k = sellerKey(s.offer)
+    const group = groups.get(k) || []
+    group.push(s)
+    groups.set(k, group)
+  }
+  for (const rows of groups.values()) {
+    const terms = rows[0].offer
+    const cap = terms.maxLines!
+    if (rows.length <= cap) continue
+    const bins = Array.from({ length: Math.ceil(rows.length / cap) }, (_, i) => ({
+      batch: i + 1,
+      value: 0,
+      n: 0,
+    }))
+    const amount = (r: Selection) => r.offer.price * r.units
+    let subtotal = 0
+    for (const row of rows.sort((a, b) => amount(b) - amount(a))) {
+      const dest = bins.filter((b) => b.n < cap).sort((a, b) => a.value - b.value || a.n - b.n)[0]
+      row.batch = dest.batch
+      dest.value += amount(row)
+      dest.n++
+      subtotal += amount(row)
+    }
+    const charge = bins.reduce((n, b) => safe(n + shippingDue(terms, b.value)), 0)
+    if (charge !== shippingDue(terms, subtotal)) return false
+  }
+  return true
+}
 
 function supply(): Supply {
   return { owned: 0, available: 0, terms: new Map() }
@@ -28,6 +63,7 @@ class Matrix {
   starts = [0]
   lower: number[] = []
   upper: number[] = []
+  exactDemand: number[] = []
 
   variable(limit: number, price = 0, pieces = 0, exact = 0) {
     this.coverage.push(0)
@@ -48,7 +84,7 @@ class Matrix {
     this.upper.push(upper)
   }
 
-  solve(highs: Highs): number[] {
+  solve(highs: Highs, floor: number): number[] {
     const numCols = this.limits.length
     if (!numCols) return []
     const objectives = [this.coverage, this.prices, this.exact, this.pieces].filter((x) =>
@@ -58,56 +94,149 @@ class Matrix {
     // Each pass fixes the preceding optimum exactly. One cent always matters more
     // than another tie-break, even on large inventories.
     for (const [i, colCost] of objectives.entries()) {
+      let exactUpper: number[] | undefined
+      let minimumUnits = 0
+      if (colCost === this.pieces && result.length) {
+        const bought = this.pieces.reduce((n, c, j) => safe(n + c * result[j]), 0)
+        // If every bought unit was required, no equal-cost solution can buy fewer.
+        const lower = this.coverage.some(Boolean)
+          ? this.coverage.reduce((n, c, j) => safe(n - c * result[j]), floor)
+          : floor
+        if (bought === lower) break
+        // At a proven price, try exact loose quantities first. Tight row
+        // bounds can avoid a long search through surplus combinations at
+        // a shop threshold. A restricted result is accepted only if it
+        // reaches the independent lower bound on units bought.
+        if (this.exactDemand.length && this.pieces.every((n) => n <= 1) && lower > 0) {
+          minimumUnits = lower
+          exactUpper = this.upper.slice()
+          for (const row of this.exactDemand) exactUpper[row] = this.lower[row]
+        }
+      }
       const numRows = this.lower.length
-      result = highs.withModel((model) => {
-        model.options.set('output_flag', false)
-        model.options.set('mip_rel_gap', 0)
-        model.options.set('mip_abs_gap', 0)
-        model.options.set('mip_feasibility_tolerance', 1e-9)
-        model.passModel({
-          numCols,
-          numRows,
-          colCost,
-          colLower: new Float64Array(numCols),
-          colUpper: this.limits,
-          rowLower: this.lower,
-          rowUpper: this.upper,
-          matrix: {
-            format: 'csr',
+      const pass = (upper: number[], restricted = false) =>
+        highs.withModel((model) => {
+          model.options.set('output_flag', false)
+          model.options.set('mip_rel_gap', 0)
+          model.options.set('mip_abs_gap', 0)
+          model.options.set('mip_feasibility_tolerance', 1e-9)
+          model.passModel({
             numCols,
             numRows,
-            starts: this.starts,
-            indices: this.indices,
-            values: this.values,
-          },
-          integrality: new Int32Array(numCols).fill(highs.constants.variableType.integer),
+            colCost,
+            colLower: new Float64Array(numCols),
+            colUpper: this.limits,
+            rowLower: this.lower,
+            rowUpper: upper,
+            matrix: {
+              format: 'csr',
+              numCols,
+              numRows,
+              starts: this.starts,
+              indices: this.indices,
+              values: this.values,
+            },
+            integrality: new Int32Array(numCols).fill(highs.constants.variableType.integer),
+          })
+          // Every preceding pass is a feasible integer incumbent for the next
+          // objective, including a cent-exact optimum on large seller baskets.
+          if (!restricted && result.length) model.setSolution({ colValue: result })
+          const status = model.run().modelStatus
+          if (restricted && status === highs.constants.modelStatus.infeasible) return undefined
+          if (status !== highs.constants.modelStatus.optimal)
+            throw new Error(
+              'Solver did not prove an optimum (status ' + status + '). No plan was issued.',
+            )
+          const values = Array.from(model.getSolution().colValue, (v, j) => {
+            const qty = safe(Math.round(v))
+            if (Math.abs(qty - v) > 1e-6 || qty < 0 || qty > this.limits[j])
+              throw new Error('Unexpected noninteger or out-of-stock solver result.')
+            return qty
+          })
+          for (let r = 0; r < numRows; r++) {
+            let value = 0
+            for (let k = this.starts[r]; k < this.starts[r + 1]; k++)
+              value = safe(value + values[this.indices[k]] * this.values[k])
+            if (value < this.lower[r] || value > upper[r])
+              throw new Error('Solver result failed the integer feasibility check.')
+          }
+          return values
         })
-        const status = model.run().modelStatus
-        if (status !== highs.constants.modelStatus.optimal)
-          throw new Error(
-            'Solver did not prove an optimum (status ' + status + '). No plan was issued.',
-          )
-        const values = Array.from(model.getSolution().colValue, (v, j) => {
-          const qty = safe(Math.round(v))
-          if (Math.abs(qty - v) > 1e-6 || qty < 0 || qty > this.limits[j])
-            throw new Error('Unexpected noninteger or out-of-stock solver result.')
-          return qty
-        })
-        for (let r = 0; r < numRows; r++) {
-          let value = 0
-          for (let k = this.starts[r]; k < this.starts[r + 1]; k++)
-            value = safe(value + values[this.indices[k]] * this.values[k])
-          if (value < this.lower[r] || value > this.upper[r])
-            throw new Error('Solver result failed the integer feasibility check.')
-        }
-        return values
-      })
+      if (exactUpper) {
+        const exact = pass(exactUpper, true)
+        if (exact && this.pieces.reduce((n, c, j) => safe(n + c * exact[j]), 0) === minimumUnits)
+          return exact
+      }
+      result = pass(this.upper)!
       if (i + 1 < objectives.length) {
         const optimum = colCost.reduce((total, c, j) => safe(total + c * result[j]), 0)
         this.row(new Map(colCost.map((v, j) => [j, v])), optimum, optimum)
       }
     }
     return result
+  }
+}
+
+// Lower bound for a shop that must be used. The delivered charge can
+// drop at either threshold. Above each step the total increases with spend.
+function floorCost(o: Offer, value: number) {
+  // A minimum in a foreign currency cannot serve as a lower bound in
+  // rounded CZK. Ignore it and any potentially waived charge here.
+  if (o.native) return safe(value + o.shipping)
+  const start = Math.max(o.minimum || 0, value)
+  let floor = safe(start + shippingDue(o, start))
+  for (const step of [o.waiveServiceAt, o.threshold]) {
+    if (step && step > start && step < floor) floor = Math.min(floor, step + shippingDue(o, step))
+  }
+  return floor
+}
+
+/** A loose-only witness already covers all attainable exact colors. A seller
+ * who alone supplies any required color must still be paid on a tied or better
+ * route. Remove only donors whose own delivered floor plus other mandatory
+ * orders would exceed the witness. Keep equality for the surplus tie-break. */
+function competitiveDonors(
+  offers: Offer[],
+  attainable: Map<string, number>,
+  owned: Item[],
+  ceiling: number,
+) {
+  const required = new Map(attainable)
+  for (const row of owned)
+    required.set(itemKey(row), Math.max(0, (required.get(itemKey(row)) || 0) - row.qty))
+  let pool = offers.filter((o) => o.kind === 'loose' || o.price <= ceiling)
+  while (true) {
+    const sole = new Map<string, { key: string; offer: Offer; price: number } | null>()
+    for (const o of pool) {
+      const key = sellerKey(o)
+      for (const row of o.items) {
+        const id = itemKey(row)
+        if (!required.get(id)) continue
+        const supplier = sole.get(id)
+        // Do not attribute a bundle's entire price to several different rows.
+        const unit = o.kind === 'loose' ? Math.floor(o.price / row.qty) : 0
+        if (supplier === undefined) sole.set(id, { key, offer: o, price: unit })
+        else if (supplier && supplier.key !== key) sole.set(id, null)
+        else if (supplier) supplier.price = Math.min(supplier.price, unit)
+      }
+    }
+    const forced = new Map<string, { offer: Offer; amount: number }>()
+    for (const [id, s] of sole) {
+      if (!s) continue
+      const shop = forced.get(s.key) || { offer: s.offer, amount: 0 }
+      shop.amount = safe(shop.amount + required.get(id)! * s.price)
+      forced.set(s.key, shop)
+    }
+    const costs = new Map(Array.from(forced, ([k, s]) => [k, floorCost(s.offer, s.amount)]))
+    const lower = [...costs.values()].reduce((a, b) => safe(a + b), 0)
+    if (lower > ceiling) throw new Error('Required orders exceed a known valid total.')
+    const next = pool.filter(
+      (o) =>
+        o.kind === 'loose' ||
+        floorCost(o, o.price) <= ceiling - lower + (costs.get(sellerKey(o)) || 0),
+    )
+    if (next.length === pool.length) return next
+    pool = next
   }
 }
 
@@ -121,7 +250,93 @@ export function choose(
   flexible: boolean,
   uncolored = false,
   budget?: number,
-) {
+  exactBatches = false,
+  priceCeiling?: number,
+): {
+  selected: Selection[]
+  maxCovered: number
+  maxAvailable: number
+  stockShortfall?: Item[]
+  cost: number
+} {
+  // A single unit that already costs more than the entire budget can never
+  // be purchased. Keep it in the no-budget availability diagnostic. Apply this
+  // shortcut only to exact colors and shops without a minimum, so that no
+  // other listing can depend on that unit for eligibility.
+  if (!flexible && budget !== undefined && !exactBatches) {
+    const over: Offer[] = [],
+      rest: Offer[] = []
+    for (const o of offers) (o.price > budget && !o.minimum ? over : rest).push(o)
+    if (over.length) {
+      const result = choose(highs, target, owned, rest, false, uncolored, budget)
+      const missing = new Map(result.stockShortfall!.map((x) => [itemKey(x), { ...x }]))
+      for (const o of over) {
+        if (!missing.size) break
+        for (const row of o.items) {
+          const key = itemKey(row),
+            need = missing.get(key)
+          if (!need) continue
+          need.qty -= Math.min(need.qty, safe(row.qty * o.stock))
+          if (!need.qty) missing.delete(key)
+        }
+      }
+      const stockShortfall = Array.from(missing.values())
+      return { ...result, stockShortfall, maxAvailable: count(target) - count(stockShortfall) }
+    }
+  }
+  // A feasible loose basket which covers every attainable unit certifies an
+  // upper price bound. Expensive donors cannot beat it. Keep the original
+  // stock bounds unless the cheaper supply alone is proved sufficient.
+  if (
+    priceCeiling === undefined &&
+    !exactBatches &&
+    !flexible &&
+    offers.some((o) => o.kind === 'set') &&
+    offers.some((o) => o.kind === 'loose')
+  ) {
+    const wanted = new Map(target.map((row) => [itemKey(row), row.qty]))
+    const supplied = new Map<string, number>()
+    function fill(item: Item, units: number) {
+      const k = itemKey(item)
+      if (wanted.has(k))
+        supplied.set(k, Math.min(wanted.get(k)!, safe((supplied.get(k) || 0) + item.qty * units)))
+    }
+    for (const row of owned) fill(row, 1)
+    const loose = offers.filter((o) => o.kind === 'loose')
+    for (const o of loose) fill(o.items[0], o.stock)
+    const attainable = [...supplied.values()].reduce((a, b) => a + b, 0)
+    const donorAdds = offers.some(
+      (o) =>
+        o.kind === 'set' &&
+        o.items.some((x) => {
+          const key = itemKey(x)
+          return (wanted.get(key) || 0) > (supplied.get(key) || 0)
+        }),
+    )
+    if (!donorAdds) {
+      const witness = choose(highs, target, owned, loose, false, uncolored)
+      if (witness.maxCovered === attainable && (budget === undefined || witness.cost <= budget)) {
+        if (witness.cost === 0) return witness
+        const competitive = competitiveDonors(offers, supplied, owned, witness.cost)
+        if (competitive.length === loose.length) return witness
+        const mixed = choose(
+          highs,
+          target,
+          owned,
+          competitive,
+          false,
+          uncolored,
+          undefined,
+          false,
+          witness.cost,
+        )
+        // The feasible witness is also a member of this mixed feasible region.
+        if (mixed.cost > witness.cost || mixed.maxCovered !== witness.maxCovered)
+          throw new Error('The competing plan did not match a known feasible basket.')
+        return mixed
+      }
+    }
+  }
   const partGroup = (x: Item) =>
     uncolored && x.color === '9999' ? JSON.stringify([x.part, null]) : x.part
   type Group = {
@@ -132,6 +347,7 @@ export function choose(
   }
   const groups = new Map<string, Group>()
   const byColor = new Map<string, Supply>()
+  const rowCap = new Map<string, number>()
   for (const need of target) {
     const group: Group = groups.get(partGroup(need)) || {
       total: supply(),
@@ -144,19 +360,31 @@ export function choose(
     group.required += need.qty
     if (flexible) group.flexible += need.hidden || 0
     byColor.set(itemKey(need), stock)
+    rowCap.set(itemKey(need), need.qty)
     groups.set(partGroup(need), group)
   }
   function credit(item: Item, col?: number, stock?: number) {
     const group = groups.get(partGroup(item))
     if (!group) return
-    const exact = byColor.get(itemKey(item))
-    if (exact) add(exact, item.qty, col, stock)
-    if (group.flexible) add(group.total, item.qty, col, stock)
+    const key = itemKey(item),
+      exact = byColor.get(key)
+    // An integer copy of a donor cannot satisfy more than the entire row.
+    // Avoid rewarding fractional bundles for hundreds of unusable duplicates
+    // in the continuous relaxation. Keep actual inventory for reconstruction.
+    if (exact)
+      add(exact, col === undefined ? item.qty : Math.min(item.qty, rowCap.get(key)!), col, stock)
+    if (group.flexible)
+      add(
+        group.total,
+        col === undefined ? item.qty : Math.min(item.qty, group.required),
+        col,
+        stock,
+      )
   }
   for (const item of owned) credit(item)
 
   const model = new Matrix()
-  const listings: { offer: Offer; col: number }[] = []
+  const listings: { offer: Offer; col: number; batch: number }[] = []
   type Candidate = { offer: Offer; stock: number }
   const sellers = new Map<string, { candidates: Candidate[]; value: number }>()
   const demand = new Map(
@@ -175,55 +403,120 @@ export function choose(
         )
     }
     if (!useful) continue
-    const tier = Math.max(offer.minimum || 0, offer.shipping ? offer.threshold || 0 : 0)
+    const terms = orderTerms(offer)
+    const tier = Math.max(
+      terms.minimum || 0,
+      terms.shipping ? terms.threshold || 0 : 0,
+      terms.waiveServiceAt || 0,
+    )
     const stock = Math.min(
       offer.stock,
-      Math.max(useful, offer.price ? Math.ceil(tier / offer.price) : 0),
+      Math.max(useful, terms.price ? Math.ceil(tier / terms.price) : 0),
     )
     if (!stock) continue
     const key = sellerKey(offer)
     const seller = sellers.get(key) || { candidates: [], value: 0 }
     seller.candidates.push({ offer, stock })
-    seller.value = safe(seller.value + stock * offer.price)
+    seller.value = safe(seller.value + stock * terms.price)
     sellers.set(key, seller)
   }
   for (const { candidates, value } of sellers.values()) {
-    const { minimum = 0, shipping, threshold, reducedShipping = 0 } = candidates[0].offer
-    // Taking all remaining stock is still feasible, so its coverage is attainable.
+    const {
+      minimum = 0,
+      shipping,
+      threshold,
+      reducedShipping = 0,
+      service = 0,
+      waiveServiceAt,
+      maxLines,
+    } = orderTerms(candidates[0].offer)
     if (value < minimum) continue
-    const active = shipping || minimum ? model.variable(1, shipping) : undefined
-    const basket: Terms = new Map()
-    for (const { offer, stock } of candidates) {
-      const col = model.variable(stock, offer.price, count(offer.items))
-      listings.push({ offer, col })
-      for (const item of offer.items) credit(item, col, stock)
-      basket.set(col, offer.price)
-      if (active !== undefined)
+    // First solve a relaxation with a single order. A valid packing at the same
+    // total certifies its optimum, as charges never increase with subtotal.
+    // The fallback explicitly assigns each listing to one of the order slots.
+    // Extra slots cannot help: lines from an extra order can move to spare
+    // capacity, never increasing the remaining charges. Capped sellers have no minimum.
+    const slots = exactBatches && maxLines ? Math.ceil(candidates.length / maxLines) : 1
+    const used: Terms[] = candidates.map(() => new Map())
+    let priorLines: Terms | undefined
+    for (let b = 0; b < slots; b++) {
+      const active =
+        shipping || service || minimum ? model.variable(1, shipping + service) : undefined
+      const basket: Terms = new Map()
+      const lines: Terms = new Map()
+      for (const [i, { offer, stock }] of candidates.entries()) {
+        // Keep full availability in credit(), but don't let a spending-limited
+        // variable range beyond what the buyer could ever pay for.
+        const saleLimit = budget ?? priceCeiling
+        const affordable =
+          saleLimit !== undefined && offer.price
+            ? Math.min(stock, Math.floor(saleLimit / offer.price))
+            : stock
+        const col = model.variable(affordable, offer.price, count(offer.items))
+        listings.push({ offer, col, batch: b + 1 })
+        for (const item of offer.items) credit(item, col, b === 0 ? stock : 0)
+        basket.set(col, orderTerms(offer).price)
+        if (slots > 1) {
+          const line = affordable === 1 ? col : model.variable(1)
+          if (line !== col) {
+            model.row(
+              new Map([
+                [line, affordable],
+                [col, -1],
+              ]),
+              0,
+            )
+            model.row(
+              new Map([
+                [col, 1],
+                [line, -1],
+              ]),
+              0,
+            )
+          }
+          lines.set(line, 1)
+          used[i].set(line, 1)
+        } else if (active !== undefined)
+          model.row(
+            new Map([
+              [active, affordable],
+              [col, -1],
+            ]),
+            0,
+          )
+      }
+      if (slots > 1) {
+        model.row(lines, 0, maxLines)
+        if (active !== undefined) model.row(new Map([...lines, [active, -maxLines!]]), -Infinity, 0)
+        if (priorLines)
+          model.row(
+            new Map([...priorLines, ...Array.from(lines.keys(), (k) => [k, -1] as const)]),
+            0,
+          )
+        priorLines = lines
+      }
+      if (active === undefined) continue
+      if (minimum) model.row(new Map([...basket, [active, -minimum]]), 0)
+      function discount(at: number | undefined, saving: number) {
+        if (!saving || !at || value < at) return
+        const waived = model.variable(1, -saving)
         model.row(
           new Map([
-            [active, stock],
-            [col, -1],
+            [active!, 1],
+            [waived, -1],
           ]),
           0,
         )
+        model.row(new Map([...basket, [waived, -at]]), 0)
+      }
+      discount(threshold, shipping - reducedShipping)
+      discount(waiveServiceAt, service)
     }
-    if (active === undefined) continue
-    if (minimum) model.row(new Map([...basket, [active, -minimum]]), 0)
-    if (shipping && threshold && value >= threshold) {
-      const waived = model.variable(1, reducedShipping - shipping)
-      model.row(
-        new Map([
-          [active, 1],
-          [waived, -1],
-        ]),
-        0,
-      )
-      model.row(new Map([...basket, [waived, -threshold]]), 0)
-    }
+    if (slots > 1) for (const terms of used) model.row(terms, 0, 1)
   }
 
-  if (budget !== undefined)
-    model.row(new Map(model.prices.map((c, j) => [j, c])), -Infinity, budget)
+  const limit = budget ?? priceCeiling
+  if (limit !== undefined) model.row(new Map(model.prices.map((c, j) => [j, c])), -Infinity, limit)
   // All eligible stock can be bought together if the spending limit is lifted.
   // Compute this bound before solving to distinguish price from lack of stock.
   // For flexible groups several assignments can attain that count, so avoid
@@ -274,7 +567,10 @@ export function choose(
     for (const { need, stock } of group.rows) {
       const strict = need.qty - (flexible ? need.hidden || 0 : 0)
       const fixed = Math.min(strict, stock.available)
-      if (fixed > stock.owned) model.row(stock.terms, fixed - stock.owned)
+      if (fixed > stock.owned) {
+        if (!flexible) model.exactDemand.push(model.lower.length)
+        model.row(stock.terms, fixed - stock.owned)
+      }
       // Reward matching the original colors of flexible units when cost ties.
       const baseline = Math.max(stock.owned, fixed)
       const extra = Math.min(need.qty, stock.available) - baseline
@@ -288,14 +584,16 @@ export function choose(
     if (group.flexible && available > group.total.owned)
       model.row(group.total.terms, available - group.total.owned)
   }
-  const quantities = model.solve(highs)
+  const quantities = model.solve(highs, (budget === undefined ? maxAvailable : 0) - count(owned))
   const maxCovered =
     budget === undefined
       ? maxAvailable
       : model.coverage.reduce((n, c, j) => safe(n - c * quantities[j]), 0)
-  const selected: Selection[] = listings.flatMap(({ offer, col }) =>
-    quantities[col] ? [{ offer, units: quantities[col] }] : [],
+  const selected: Selection[] = listings.flatMap(({ offer, col, batch }) =>
+    quantities[col] ? [{ offer, units: quantities[col], batch }] : [],
   )
+  if (!exactBatches && !packOrders(selected))
+    return choose(highs, target, owned, offers, flexible, uncolored, budget, true, priceCeiling)
   const cost = model.prices.reduce((sum, c, j) => safe(sum + c * quantities[j]), 0)
   return { selected, maxCovered, maxAvailable, stockShortfall, cost }
 }

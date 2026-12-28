@@ -1,6 +1,9 @@
+import { matchList, partsComparison, shopSource } from './parts-shop.ts'
+import { baustein, exchange } from './europe.ts'
+import { identifiers, pickStore, pickListings } from './pick.ts'
 import { catalog } from './catalog.ts'
 import { looseStore, retail, repubrick, priceWatch } from './stores.ts'
-import { defaults, validateProject, shippingDue } from '../core/project.ts'
+import { defaults, validateProject, shippingDue, itemKey, count } from '../core/project.ts'
 import type { Offer } from '../core/project.ts'
 import { normalizeSet, providers } from '../core/lookup.ts'
 import type { Progress, Query } from '../core/lookup.ts'
@@ -24,7 +27,16 @@ export async function search(
     return name + ' unavailable. ' + detail.replace(/\s+/g, ' ')
   }
   const book = catalog(read, request, progress)
-  const [{ build: inventory }, stores, extra, watch] = await Promise.all([
+  const rates = async () => {
+    if (query.delivery !== 'home') return
+    try {
+      return await exchange(read)
+    } catch (e) {
+      return reason(providers.cnb.name, e)
+    }
+  }
+  const bank = rates()
+  const [{ build: inventory }, stores, extra, watch, europe, fx, listed] = await Promise.all([
     book,
     Promise.all(
       shops.map(async (shop) => {
@@ -52,8 +64,26 @@ export async function search(
         return undefined
       }
     }),
+    bank.then(async (result) => {
+      if (!result || typeof result === 'string') return
+      try {
+        return await baustein(read, result.fixing, progress)
+      } catch (e) {
+        return reason(providers.baustein.name, e)
+      }
+    }),
+    bank,
+    book.then(async () => {
+      if (query.delivery !== 'home' || !request.set.endsWith('-1')) return
+      try {
+        return await pickListings(request.set, read, progress)
+      } catch (e) {
+        return reason(providers.pab.name, e)
+      }
+    }),
   ])
   if (extra) stores.push(extra)
+  if (europe) stores.push(europe)
   signal.throwIfAborted()
   const quotes = stores.flatMap((result) => (typeof result === 'string' ? [] : result.sets))
   const { lookup, name, target, donors } = await inventory(
@@ -61,6 +91,11 @@ export async function search(
     signal,
   )
   const offers: Offer[] = []
+  if (typeof fx === 'string') lookup.warnings.push(fx)
+  else if (fx) {
+    lookup.fixing = fx.fixing
+    lookup.sources.push(fx.source)
+  }
   for (const shop of stores) {
     if (typeof shop === 'string') lookup.warnings.push(shop)
     else lookup.sources.push(shop.source)
@@ -80,10 +115,49 @@ export async function search(
     })
   }
   if (request.delivery !== 'inventory') {
+    const links = new Map<string, NonNullable<typeof lookup.mappings>[number]>()
+    const identify = async () => {
+      try {
+        const ids = await identifiers(read, target)
+        try {
+          if (typeof listed === 'string') return listed
+          if (listed) {
+            const pick = pickStore(listed, ids)
+            lookup.officialCount = pick.pieces
+            if (pick.pieces !== count(target))
+              lookup.warnings.push(
+                'Box count ' +
+                  pick.pieces +
+                  ' differs from ' +
+                  count(target) +
+                  ' components. Coverage uses the expanded catalog inventory.',
+              )
+            return pick
+          }
+        } finally {
+          for (const [key, value] of ids.mapped) links.set(key, { ...links.get(key), ...value })
+        }
+      } catch (e) {
+        return reason('Manufacturer elements', e)
+      }
+    }
+    const german = async () => {
+      if (!lookup.fixing || request.delivery !== 'home') return
+      try {
+        progress('Germany · checking loose stock at bricks24')
+        return await partsComparison(target, read)
+      } catch (e) {
+        return reason(providers.bricks24.name, e)
+      }
+    }
+    const parts = german()
+    const elements = identify()
     progress('Checking exact loose parts and stock')
     try {
       const match = await looseStore(target, request.delivery, read)
       offers.push(...match.offers)
+      for (const link of match.mappings)
+        links.set(itemKey(link), { ...links.get(itemKey(link)), ...link })
       lookup.sources.push(match.source)
       if (match.skipped)
         lookup.warnings.push(
@@ -95,6 +169,33 @@ export async function search(
     } catch (e) {
       lookup.warnings.push(reason(providers.kockar.name, e))
     }
+    const pick = await elements
+    if (typeof pick === 'string') lookup.warnings.push(pick)
+    else if (pick) {
+      offers.push(...pick.offers)
+      lookup.sources.push(pick.source)
+    }
+    const shop = await parts
+    if (typeof shop === 'string') lookup.warnings.push(shop)
+    else if (shop && lookup.fixing) {
+      try {
+        const matched = matchList(
+          shop.prices,
+          target,
+          { ...lookup, mappings: [...links.values()] },
+          shop.rates,
+          lookup.fixing,
+        )
+        for (const m of matched.mappings) links.set(itemKey(m), { ...links.get(itemKey(m)), ...m })
+        offers.push(...matched.offers)
+        lookup.sources.push(shopSource(shop, matched))
+      } catch (e) {
+        lookup.warnings.push(reason(providers.bricks24.name, e))
+      }
+    }
+    lookup.mappings = target.flatMap((row) =>
+      links.has(itemKey(row)) ? [links.get(itemKey(row))!] : [],
+    )
   }
   signal.throwIfAborted()
   if (watch) lookup.sources.push(watch)

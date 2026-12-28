@@ -1,5 +1,6 @@
-import { deliveries, normalizeSet, storeLink, storeIds } from './lookup.ts'
-import type { Lookup } from './lookup.ts'
+import { memberStates } from './europe.ts'
+import { deliveries, normalizeSet, storeLink, storeIds, estimateSources } from './lookup.ts'
+import type { Lookup, Crosswalk, Fixing, Estimate } from './lookup.ts'
 import { readAssembly, modelText } from '../formats/ldraw.ts'
 
 export const catalogs = ['custom', 'bricklink', 'ldraw', 'rebrickable'] as const
@@ -55,6 +56,15 @@ export interface Offer {
   minimum?: number
   threshold?: number
   reducedShipping?: number
+  /** Handling is independent of delivery. Each capped order pays its own fees. */
+  service?: number
+  waiveServiceAt?: number
+  maxLines?: number
+  /** Foreign loose seller thresholds must be checked before unit rounding. */
+  native?: { currency: string; price: number; minimum?: number; waiveServiceAt?: number }
+  elementId?: string
+  origin?: string
+  quotedAt?: string
   condition?: 'new' | 'used'
   url?: string
   stock: number
@@ -66,6 +76,7 @@ export interface Settings {
   useSets: boolean
   useLoose: boolean
   newOnly?: boolean
+  buildOnly?: boolean
   includeOriginal?: boolean
   budget?: number
   allowHiddenColors: boolean
@@ -236,6 +247,60 @@ export function validateOffers(input: unknown, catalog: Catalog): Offer[] {
       if (!offer.threshold || offer.reducedShipping > offer.shipping)
         throw new Error('Reduced shipping needs a threshold and cannot exceed standard shipping.')
     }
+    if (v.service !== undefined) offer.service = integer(v.service, 'Service fee', 1)
+    if (v.waiveServiceAt !== undefined) {
+      if (!offer.service) throw new Error('A service threshold requires a service fee.')
+      offer.waiveServiceAt = integer(v.waiveServiceAt, 'Service threshold', 1)
+    }
+    if (v.maxLines !== undefined) {
+      if (offer.minimum || offer.kind !== 'loose')
+        throw new Error('Order line limits require loose stock without a minimum.')
+      offer.maxLines = integer(v.maxLines, 'Order line limit', 1)
+    }
+    if (v.native !== undefined) {
+      const terms = record(v.native, 'original shop prices')
+      const currency = nameField(terms.currency, 'shop currency')
+      if (
+        !currencies.some((c) => c === currency) ||
+        offer.kind !== 'loose' ||
+        offer.maxLines ||
+        offer.threshold
+      )
+        throw new Error(
+          'Original pricing requires loose lines with a fixed delivery fee and an identified currency.',
+        )
+      const price = integer(terms.price, 'original price', 1)
+      const minimum =
+        terms.minimum === undefined ? undefined : integer(terms.minimum, 'original minimum', 1)
+      const waiveServiceAt =
+        terms.waiveServiceAt === undefined
+          ? undefined
+          : integer(terms.waiveServiceAt, 'original service threshold', 1)
+      if (!!offer.minimum !== !!minimum || !!offer.waiveServiceAt !== !!waiveServiceAt)
+        throw new Error('Both currencies must specify the same order terms.')
+      safe(price * offer.stock)
+      offer.native = {
+        currency,
+        price,
+        ...(minimum ? { minimum } : {}),
+        ...(waiveServiceAt ? { waiveServiceAt } : {}),
+      }
+    }
+    if (v.elementId !== undefined) offer.elementId = elementCode(v.elementId)
+    if (v.origin !== undefined) {
+      offer.origin = nameField(v.origin, 'seller country')
+      if (!/^[A-Z]{2}$/.test(offer.origin)) throw new Error('Invalid seller country.')
+    }
+    if (v.quotedAt !== undefined) {
+      offer.quotedAt = nameField(v.quotedAt, 'quote timestamp')
+      if (
+        !Number.isFinite(Date.parse(offer.quotedAt)) ||
+        !offer.origin ||
+        !memberStates.includes(offer.origin) ||
+        !['BrickLink', 'Brick Owl'].includes(offer.channel)
+      )
+        throw new Error('Invalid local marketplace quote.')
+    }
     if (v.url !== undefined) offer.url = storeLink(v.url)
     if (v.condition !== undefined)
       offer.condition = choice(v.condition, ['new', 'used'] as const, 'condition')
@@ -254,9 +319,19 @@ export function validateOffers(input: unknown, catalog: Catalog): Offer[] {
       )
     }
     const key = sellerKey(offer)
-    const rates = [offer.shipping, offer.minimum, offer.threshold, offer.reducedShipping || 0].join(
-      '/',
-    )
+    const rates = [
+      offer.shipping,
+      offer.minimum,
+      offer.threshold,
+      offer.reducedShipping || 0,
+      offer.service,
+      offer.waiveServiceAt,
+      offer.maxLines,
+      offer.origin,
+      offer.native?.currency,
+      offer.native?.minimum,
+      offer.native?.waiveServiceAt,
+    ].join('/')
     if (shipping.has(key) && shipping.get(key) !== rates) {
       throw new Error(
         'Use one shipping fee and threshold policy for ' +
@@ -266,20 +341,44 @@ export function validateOffers(input: unknown, catalog: Catalog): Offer[] {
           '.',
       )
     }
-    total = safe(total + (shipping.has(key) ? 0 : offer.shipping) + offer.price * offer.stock)
+    total = safe(
+      total +
+        (shipping.has(key) && !offer.maxLines ? 0 : offer.shipping + (offer.service || 0)) +
+        offer.price * offer.stock,
+    )
     pieces = safe(pieces + count(offer.items) * offer.stock)
     shipping.set(key, rates)
     return offer
   })
 }
 
+/** The amount tested against a minimum or waiver uses the shop currency.
+ * The resulting fees and the solver objective stay in project hundredths. */
+export function orderTerms<
+  T extends Pick<Offer, 'native' | 'minimum' | 'waiveServiceAt' | 'price'>,
+>(o: T) {
+  return o.native
+    ? {
+        ...o,
+        price: o.native.price,
+        minimum: o.native.minimum,
+        waiveServiceAt: o.native.waiveServiceAt,
+      }
+    : o
+}
+
+export function serviceDue(terms: Pick<Offer, 'service' | 'waiveServiceAt'>, subtotal: number) {
+  return terms.waiveServiceAt && subtotal >= terms.waiveServiceAt ? 0 : terms.service || 0
+}
+
 export function shippingDue(
-  terms: Pick<Offer, 'shipping' | 'threshold' | 'reducedShipping'>,
+  terms: Pick<Offer, 'shipping' | 'threshold' | 'reducedShipping' | 'service' | 'waiveServiceAt'>,
   subtotal: number,
 ) {
-  return terms.threshold && subtotal >= terms.threshold
-    ? terms.reducedShipping || 0
-    : terms.shipping
+  return (
+    serviceDue(terms, subtotal) +
+    (terms.threshold && subtotal >= terms.threshold ? terms.reducedShipping || 0 : terms.shipping)
+  )
 }
 
 export function sameContents(a: Item[], b: Item[]) {
@@ -294,8 +393,95 @@ export function editBill(p: Project, where: 'target' | 'owned', rows: Need[]): P
   if (where === 'target' && !sameContents(p.target, rows)) {
     delete result.model
     delete result.lookup
+    if (p.settings.buildOnly) result.settings = { ...p.settings, buildOnly: false }
   }
   return result
+}
+
+function elementCode(s: unknown) {
+  const id = nameField(s, 'element ID')
+  if (!/^[1-9]\d{0,14}$/.test(id)) throw new Error('Expected a numeric element ID.')
+  return id
+}
+
+function mappings(value: unknown) {
+  const seen = new Set<string>()
+  return array(value, 'catalog mappings').map((raw): Crosswalk => {
+    const v = record(raw, 'part mapping')
+    const key = {
+      part: nameField(v.part, 'mapped part'),
+      color: nameField(v.color, 'mapped color'),
+    }
+    checkCatalog(key.part, key.color, 'rebrickable')
+    const result: Crosswalk = { ...key }
+    const unique = [itemKey(key)]
+    if (v.element !== undefined) {
+      result.element = elementCode(v.element)
+      unique.push('E' + result.element)
+    }
+    if (v.bricklink !== undefined) {
+      const [id, c] = array(v.bricklink, 'BrickLink IDs').map((x) => nameField(x, 'BrickLink ID'))
+      if (
+        !id ||
+        !c ||
+        !/^[a-z0-9._-]+$/i.test(id) ||
+        !/^(?:0|[1-9]\d*)$/.test(c) ||
+        (c === '0') !== (key.color === '9999')
+      )
+        throw new Error('Invalid BrickLink mapping.')
+      result.bricklink = [id, c]
+      unique.push('B' + JSON.stringify([id.toLowerCase(), c]))
+    }
+    for (const id of unique) {
+      if (seen.has(id)) throw new Error('Ambiguous part mapping.')
+      seen.add(id)
+    }
+    return result
+  })
+}
+
+function readRates(value: unknown): Fixing {
+  const v = record(value, 'FX rates')
+  const date = nameField(v.date, 'rate date')
+  if (!Number.isFinite(Date.parse(date))) throw new Error('Invalid rate date.')
+  const rates = Object.fromEntries(
+    Object.entries(record(v.rates, 'currency rates')).map(([code, raw]) => {
+      if (!/^[A-Z]{3}$/.test(code) || code === 'CZK') throw new Error('Invalid currency code.')
+      const [n, d] = array(raw, 'rate')
+      return [
+        code,
+        [integer(n, 'rate numerator', 1), integer(d, 'rate denominator', 1)] as [number, number],
+      ]
+    }),
+  )
+  return { date, rates }
+}
+
+function readEstimate(raw: unknown): Estimate {
+  const v = record(raw, 'basket estimate')
+  const at = nameField(v.at, 'estimate timestamp')
+  const required = integer(v.required, 'estimated basket size', 1)
+  const covered = integer(v.covered, 'priced pieces', 1)
+  const total = integer(v.total, 'delivered estimate', 1)
+  const shipping = v.shipping === undefined ? undefined : integer(v.shipping, 'estimated shipping')
+  if (
+    !Number.isFinite(Date.parse(at)) ||
+    covered > required ||
+    (shipping !== undefined && shipping >= total)
+  )
+    throw new Error('Invalid estimate date, coverage or delivery amount.')
+  return {
+    at,
+    required,
+    covered,
+    total,
+    ...(shipping !== undefined ? { shipping } : {}),
+    stores: integer(v.stores, 'stores', 1),
+    source: choice(v.source, estimateSources, 'estimate provider'),
+    buildOnly: flag(v.buildOnly, 'estimate scope'),
+    euOnly: flag(v.euOnly, 'EU seller filter'),
+    newOnly: flag(v.newOnly, 'new condition filter'),
+  }
 }
 
 function readLookup(input: unknown): Lookup {
@@ -316,6 +502,29 @@ function readLookup(input: unknown): Lookup {
     }),
   )
   return {
+    ...(x.estimates !== undefined
+      ? { estimates: array(x.estimates, 'basket estimates').map(readEstimate) }
+      : {}),
+    ...(x.mappings !== undefined ? { mappings: mappings(x.mappings) } : {}),
+    ...(x.fixing !== undefined ? { fixing: readRates(x.fixing) } : {}),
+    ...(x.officialCount !== undefined
+      ? { officialCount: integer(x.officialCount, 'box count', 1) }
+      : {}),
+    ...(x.stickers !== undefined
+      ? { stickers: mergeRows(array(x.stickers, 'sticker sheets'), 'rebrickable') }
+      : {}),
+    ...(x.assemblies !== undefined
+      ? {
+          assemblies: array(x.assemblies, 'figures').map((raw) => {
+            const v = record(raw, 'figure')
+            const number = labels(v.number)
+            if (!/^fig-\d+$/i.test(number)) throw new Error('Invalid figure number.')
+            const items = mergeRows(array(v.items, 'figure components'), 'rebrickable')
+            if (!items.length) throw new Error('Empty figure.')
+            return { number, qty: integer(v.qty, 'figure quantity', 1), items }
+          }),
+        }
+      : {}),
     setNumber: normalizeSet(labels(x.setNumber)),
     inventoryVersion,
     versions,
@@ -363,6 +572,7 @@ export function validateProject(raw: unknown): Project {
     useSets: flag(s.useSets, 'sets'),
     useLoose: flag(s.useLoose, 'loose parts'),
     ...(s.budget !== undefined ? { budget: integer(s.budget, 'Spending limit') } : {}),
+    ...(s.buildOnly !== undefined ? { buildOnly: flag(s.buildOnly, 'model only') } : {}),
     ...(s.newOnly !== undefined ? { newOnly: flag(s.newOnly, 'new condition') } : {}),
     ...(s.includeOriginal !== undefined
       ? { includeOriginal: flag(s.includeOriginal, 'original set') }
@@ -377,9 +587,28 @@ export function validateProject(raw: unknown): Project {
   }
   if (p.lookup !== undefined && (catalog !== 'rebrickable' || p.currency !== 'CZK'))
     throw new Error('A connected lookup requires the Rebrickable catalog and CZK.')
+  const lookup = p.lookup !== undefined ? readLookup(p.lookup) : undefined
+  if (settings.buildOnly && !lookup) throw new Error('Model only requires a catalog set.')
+  if (lookup) {
+    const keys = new Set(target.map(itemKey))
+    if (lookup.mappings?.some((m) => !keys.has(itemKey(m)))) throw new Error('Unknown mapped part.')
+    const trimmed = modelBill(target, lookup)
+    const saved = new Set<string>()
+    for (const entry of lookup.estimates || []) {
+      const scope = [entry.source, entry.buildOnly, entry.euOnly, entry.newOnly].join('/')
+      if (saved.has(scope)) throw new Error('Duplicate estimate for this selection.')
+      saved.add(scope)
+      if (
+        lookup.delivery !== 'home' ||
+        entry.required !== count(entry.buildOnly ? trimmed : target)
+      )
+        throw new Error('Estimate size or destination does not match the selected bill.')
+    }
+    if (!trimmed.length && settings.buildOnly) throw new Error('This set has no separate model.')
+  }
   return {
     version: 1,
-    ...(p.lookup !== undefined ? { lookup: readLookup(p.lookup) } : {}),
+    ...(lookup ? { lookup } : {}),
     name: nameField(p.name, 'model name'),
     currency: choice(p.currency, currencies, 'currency'),
     catalog,
@@ -389,4 +618,31 @@ export function validateProject(raw: unknown): Project {
     offers: validateOffers(p.offers, catalog),
     settings,
   }
+}
+
+/** Subtract exactly the catalog figure assemblies and sheets, preserving every shared part. */
+export function modelBill(target: Need[], lookup: Lookup): Need[] {
+  const excluded = new Map<string, number>()
+  function add(row: Item, copies = 1) {
+    const key = itemKey(row)
+    excluded.set(key, safe((excluded.get(key) || 0) + row.qty * copies))
+  }
+  for (const row of lookup.stickers || []) add(row)
+  for (const figure of lookup.assemblies || []) for (const row of figure.items) add(row, figure.qty)
+  const rows: Need[] = []
+  for (const row of target) {
+    const key = itemKey(row)
+    const removed = excluded.get(key) || 0
+    const qty = row.qty - removed
+    if (qty < 0) throw new Error('Figure or sticker quantity exceeds the set inventory.')
+    excluded.delete(key)
+    // An ambiguous hidden-color approval cannot transfer to a different placement.
+    if (qty) rows.push(removed ? { part: row.part, color: row.color, qty } : row)
+  }
+  if (excluded.size) throw new Error('Figure or sticker is outside the inventory.')
+  return rows
+}
+
+export function activeBill(p: Project) {
+  return p.settings.buildOnly && p.lookup ? modelBill(p.target, p.lookup) : p.target
 }

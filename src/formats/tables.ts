@@ -204,6 +204,22 @@ export function parseOffers(text: string, catalog: Catalog, currency: Currency):
       const minimum = money(get('minimum') || '0') || undefined
       const threshold = money(get('threshold') || '0') || undefined
       const reducedShipping = get('reduced_shipping') ? money(get('reduced_shipping')) : undefined
+      const service = money(get('service') || '0') || undefined
+      const waiveServiceAt = money(get('waive_service_at') || '0') || undefined
+      const maxLines = get('max_lines') ? numberField(get('max_lines'), 'line limit', 1) : undefined
+      const elementId = get('element_id') || undefined
+      const origin = get('origin') || undefined
+      const quotedAt = get('quoted_at') || undefined
+      const native = get('shop_currency')
+        ? {
+            currency: get('shop_currency'),
+            price: money(get('shop_price')),
+            minimum: money(get('shop_minimum') || '0') || undefined,
+            waiveServiceAt: money(get('shop_waiver') || '0') || undefined,
+          }
+        : undefined
+      if (!native && (get('shop_price') || get('shop_minimum') || get('shop_waiver')))
+        throw new Error('Missing shop currency.')
       const condition = get('condition').toLowerCase() || undefined
       if (condition !== undefined && condition !== 'new' && condition !== 'used')
         throw new Error('Use new, used or an empty condition.')
@@ -229,6 +245,13 @@ export function parseOffers(text: string, catalog: Catalog, currency: Currency):
           offer.minimum !== minimum ||
           offer.threshold !== threshold ||
           offer.reducedShipping !== reducedShipping ||
+          offer.service !== service ||
+          offer.waiveServiceAt !== waiveServiceAt ||
+          offer.maxLines !== maxLines ||
+          !!native ||
+          offer.elementId !== elementId ||
+          offer.origin !== origin ||
+          offer.quotedAt !== quotedAt ||
           offer.url !== url ||
           offer.condition !== condition ||
           offer.stock !== stock
@@ -250,6 +273,13 @@ export function parseOffers(text: string, catalog: Catalog, currency: Currency):
           minimum,
           threshold,
           reducedShipping,
+          service,
+          waiveServiceAt,
+          maxLines,
+          elementId,
+          origin,
+          quotedAt,
+          native,
           condition,
           url,
           items: [{ part, color, qty }],
@@ -292,6 +322,16 @@ export function offersCSV(offers: Offer[], catalog: Catalog, currency: Currency)
       'minimum',
       'threshold',
       'reduced_shipping',
+      'service',
+      'waive_service_at',
+      'max_lines',
+      'element_id',
+      'origin',
+      'quoted_at',
+      'shop_currency',
+      'shop_price',
+      'shop_minimum',
+      'shop_waiver',
       'condition',
       'url',
       'part',
@@ -315,6 +355,16 @@ export function offersCSV(offers: Offer[], catalog: Catalog, currency: Currency)
         o.minimum ? decimal(o.minimum) : '',
         o.threshold ? decimal(o.threshold) : '',
         o.reducedShipping !== undefined ? decimal(o.reducedShipping) : '',
+        o.service ? decimal(o.service) : '',
+        o.waiveServiceAt ? decimal(o.waiveServiceAt) : '',
+        o.maxLines || '',
+        o.elementId || '',
+        o.origin || '',
+        o.quotedAt || '',
+        o.native?.currency || '',
+        o.native ? decimal(o.native.price) : '',
+        o.native?.minimum ? decimal(o.native.minimum) : '',
+        o.native?.waiveServiceAt ? decimal(o.native.waiveServiceAt) : '',
         o.condition || '',
         o.url || '',
         x.part,

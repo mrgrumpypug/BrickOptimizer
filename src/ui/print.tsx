@@ -9,7 +9,9 @@ function Sheet({ project, plan, isDemo }: { project: Project; plan: Plan; isDemo
   return (
     <section class="print-detail">
       <h2>
-        {project.name} · {plan.mode === 'shopping' ? 'Rebuild plan' : 'Inventory check'}
+        {project.name}
+        {project.settings.buildOnly ? ' · Model only (figures and stickers excluded)' : ''} ·{' '}
+        {plan.mode === 'shopping' ? 'Rebuild plan' : 'Inventory check'}
       </h2>
       <p>
         {plan.covered} of {plan.required} pieces sourced · {plan.missing} missing ·{' '}
@@ -19,7 +21,7 @@ function Sheet({ project, plan, isDemo }: { project: Project; plan: Plan; isDemo
         <p>
           {plan.missing ? 'Priced portion only' : 'Delivered total'} ·{' '}
           {formattedPrice(plan.total, project)} including {formattedPrice(plan.shipping, project)}{' '}
-          shipping{isDemo ? ' · Illustrative prices' : ''}
+          shipping and fees{isDemo ? ' · Illustrative prices' : ''}
         </p>
       )}
       {plan.mode === 'shopping' && project.settings.budget !== undefined && (
@@ -28,11 +30,24 @@ function Sheet({ project, plan, isDemo }: { project: Project; plan: Plan; isDemo
           {plan.required - plan.maxAvailable} unavailable even without a limit
         </p>
       )}
+      {plan.mode === 'shopping' &&
+        project.lookup?.estimates
+          ?.filter((e) => e.buildOnly === !!project.settings.buildOnly)
+          .map((e) => (
+            <p>
+              {e.source} · separate estimate including delivery · {e.covered} of {e.required} pieces
+              · {e.stores} stores · {e.euOnly ? 'EU only' : 'Origin unverified'} ·{' '}
+              {e.newOnly ? 'New only' : 'Used allowed'} · {formattedPrice(e.total, project)} ·{' '}
+              {new Date(e.at).toLocaleString()}
+            </p>
+          ))}
       <p>{plan.swapped} hidden color changes</p>
       {plan.orders.map((o) => (
         <div>
           <h3>
-            {o.seller} · {o.channel} · Shipping {formattedPrice(o.shipping, project)}
+            {o.seller}
+            {o.batch ? ' order ' + o.batch : ''} · {o.channel} · Shipping &amp; fees{' '}
+            {formattedPrice(o.shipping, project)}
           </h3>
           <table>
             <thead>

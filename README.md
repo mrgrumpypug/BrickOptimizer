@@ -7,11 +7,17 @@ Enter a set number and compare the delivered cost of a **complete set, donor set
 ## Look up a set
 
 1. Extract the ZIP. With [Node.js 24](https://nodejs.org/) or later installed, run **`BrickOptimizer.cmd`** on Windows. On other platforms run `node BrickOptimizer.server.cjs --open` in the extracted folder.
-2. Enter **75192** for the Ultimate Collector Series Millennium Falcon, or type another set number. Select **Home delivery** or **Pickup** in Czechia (CZK) and choose **Find set**. Use **BOM only** to skip seller requests.
+2. Choose a shortcut such as **40768** (Type-15 Shuttlepod) or **75192** (UCS Millennium Falcon), or enter a set number and choose **Find set**. **Home delivery** compares Czech and German shops and Pick a Brick in CZK, delivered to Czechia. **Pickup** uses domestic collection rates. **BOM only** skips sellers.
 3. Switch between **Include original**, **Donors + loose** and **Loose only**. If the original is in stock, its delivered price sets the initial spending limit. Edit or remove that limit in **Plan settings**. A partial plan excludes every missing piece from its price.
 4. Open **Sources** to check the inventory version, stock dates and delivery assumptions. Choose **Save project** to keep an editable snapshot. **Appearance** follows the system by default, falls back to dark and lets you select Dark or Light.
 
-The [lookup guide](docs/lookup.md) describes the Czech shops, shipping rules, coverage and data sent during search. The planner works locally and never orders anything. No account or copy of Studio is required. To work entirely offline with your own files, open `BrickOptimizer.html` in a recent Edge or Chrome browser. The standalone HTML needs no installation.
+### Compare EU prices without API keys
+
+- **Pick a Brick alone** shows exact available elements and the cost of each required order before personal inventory or a spending limit. Compare coverage alongside the price. Use **Model only** to leave out catalog figures and sticker sheets while keeping printed pieces.
+- **BrickLink** and **Brick Owl** export shopping lists and accept EU seller quotes for Czech delivery. Check each shop’s stock, condition, tax and shipping. A quote can supply one part, a table of parts, a complete figure or the whole set. The app does not fetch private marketplace prices or automate marketplace accounts.
+- **EU baskets** records a separate estimate from a guest search such as [Brickonomics Multibuy](https://brickonomics.net/multibuy). It keeps the number of pieces priced, country filter, condition and estimated delivery visible. A total alone cannot supply parts to the solver.
+
+The [lookup guide](docs/lookup.md) describes the sources, shipping rules, coverage and data sent during search. The planner works locally and never orders anything. No account or copy of Studio is required. To work entirely offline with your own files, open `BrickOptimizer.html` in a recent Edge or Chrome browser. The standalone HTML needs no installation.
 
 ![BrickOptimizer in dark mode with the set search above the fictional Harbor Lighthouse plan](docs/planner-dark.png)
 
@@ -35,7 +41,7 @@ Expand a purchase to see which pieces it contributes. The allocation report trac
 4. **Plan settings** controls the sources, channels and permission to change hidden colors. Choose **BOM only** for a collection check without prices.
 5. **Export plan** produces shopping lists, build and shortfall BOMs, allocations, leftover counts, a printable sheet or a JSON result. **Save project** preserves editable inputs.
 
-The solver maximizes coverage within the selected limit, preserves visible colors and then minimizes delivered cost. It applies the shipping rate once per seller and channel, including a reduced or free rate above a qualifying subtotal. Its result covers only the loaded offers and modeled terms. Check the stock, set edition, condition, fees and packed weight with each seller.
+The solver maximizes coverage within the selected limit, preserves visible colors and then minimizes delivered cost. It charges delivery and applicable service fees once per order, including each separate Pick a Brick batch. Its result covers only the loaded offers and modeled terms. Check the stock, set edition, condition, fees and packed weight with each seller.
 
 ## Inspect a model
 

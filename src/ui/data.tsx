@@ -12,6 +12,7 @@ import {
 } from 'lucide-preact'
 import {
   count,
+  decimal,
   editBill,
   itemKey,
   mergeRows,
@@ -210,10 +211,33 @@ export function Offers({ c }: { c: Controls }) {
                       </td>
                       <td class="num" data-label="Unit price">
                         <strong>{price(o.price)}</strong>
+                        {o.native && (
+                          <small>
+                            {decimal(o.native.price)} {o.native.currency}
+                          </small>
+                        )}
                       </td>
                       <td class="num" data-label="Shipping">
                         {price(o.shipping)}
-                        {o.minimum && <small>Min. {price(o.minimum)}</small>}
+                        {o.minimum && (
+                          <small>
+                            Min.{' '}
+                            {o.native?.minimum
+                              ? decimal(o.native.minimum) + ' ' + o.native.currency
+                              : price(o.minimum)}
+                          </small>
+                        )}
+                        {o.service && (
+                          <small>
+                            + {price(o.service)} fee
+                            {o.waiveServiceAt
+                              ? ' below ' +
+                                (o.native?.waiveServiceAt
+                                  ? decimal(o.native.waiveServiceAt) + ' ' + o.native.currency
+                                  : price(o.waiveServiceAt))
+                              : ''}
+                          </small>
+                        )}
                         {o.threshold && (
                           <small>
                             {o.reducedShipping ? price(o.reducedShipping) : 'Free'} from{' '}
@@ -264,8 +288,8 @@ export function Offers({ c }: { c: Controls }) {
       </div>
       <div class="footnote">
         <p>
-          Prices apply to one complete set or one piece. Shipping is charged once per seller on each
-          channel. Zero stock excludes an offer.
+          Prices apply to one complete set or one piece. Each order pays its own shipping and
+          applicable fees. Zero stock excludes an offer.
         </p>
         {p.catalog === 'rebrickable' && (
           <button class="link" onClick={() => show({ kind: 'bulk' })}>

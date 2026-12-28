@@ -319,7 +319,30 @@ export function ImportDialog({ kind, c, offer }: { kind: Entry; c: Controls; off
         update(next, { message: plural(draft.offers.length, 'offer') + ' imported.' })
       } else {
         if (!loose && !bill) throw new Error('Select or paste the donor set contents.')
+        if (
+          offer?.native &&
+          channel.trim() === offer.channel &&
+          seller.trim() === offer.seller &&
+          (offer.price !== money(price) || (offer.minimum || 0) !== money(minimum || '0'))
+        )
+          throw new Error(
+            'Replace this shop quote in its original currency or use a different seller name for a separate quote.',
+          )
         const line: Offer = {
+          ...(offer && offer.channel === channel.trim() && offer.seller === seller.trim()
+            ? {
+                native: offer.native,
+                origin: offer.origin,
+                service: offer.service,
+                waiveServiceAt: offer.waiveServiceAt,
+                maxLines: offer.maxLines,
+                elementId:
+                  offer.items[0]?.part === part.trim() && offer.items[0]?.color === color.trim()
+                    ? offer.elementId
+                    : undefined,
+                quotedAt: offer.quotedAt,
+              }
+            : {}),
           id: id.trim() || (loose ? 'part-' + String(Date.now()) : ''),
           setNumber: loose ? undefined : setNumber.trim() || (version ? id.trim() : undefined),
           inventoryVersion: !loose && version ? numberField(version, 'version', 1) : undefined,

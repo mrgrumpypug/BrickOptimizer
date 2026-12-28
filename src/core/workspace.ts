@@ -62,9 +62,34 @@ export function applyLookup(previous: Project, fresh: Project): Project {
   if (!previous.lookup) return next
   settings.disabledChannels = [...prior.disabledChannels]
   if (previous.lookup.setNumber !== fresh.lookup.setNumber) return next
+  if (prior.buildOnly && sameContents(previous.target, fresh.target)) settings.buildOnly = true
   settings.useSets = prior.useSets
   settings.useLoose = prior.useLoose
   if (prior.includeOriginal !== undefined) settings.includeOriginal = prior.includeOriginal
+  if (
+    previous.lookup.delivery === 'home' &&
+    fresh.lookup.delivery === 'home' &&
+    previous.lookup.inventoryVersion === fresh.lookup.inventoryVersion &&
+    sameContents(previous.target, fresh.target)
+  ) {
+    if (previous.lookup.estimates?.length)
+      next.lookup = { ...fresh.lookup, estimates: previous.lookup.estimates }
+    const local = previous.offers.filter((o) => o.quotedAt)
+    if (local.length) {
+      next.offers = [...fresh.offers, ...local]
+      for (const row of local) {
+        if (
+          row.stock &&
+          row.setNumber === fresh.lookup.setNumber &&
+          sameContents(row.items, fresh.target) &&
+          row.price >= (row.minimum || 0)
+        ) {
+          const value = row.price + shippingDue(row, row.price)
+          settings.budget = Math.min(settings.budget ?? value, value)
+        }
+      }
+    }
+  }
   if (previous.lookup.delivery !== 'inventory' && fresh.lookup.delivery !== 'inventory') {
     // When the previous amount was the automatic benchmark, use the new
     // delivered price. Keep an edited amount or a deliberately removed limit.

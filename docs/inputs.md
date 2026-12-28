@@ -2,7 +2,7 @@
 
 For a set number, use [connected search](lookup.md). For local files, start with **Import BOM**. A bill of materials, or BOM, lists each required part, its color and how many you need. A catalog tells BrickOptimizer which ID system those numbers belong to.
 
-Choose the project currency before opening a new build. Keep tax-inclusive prices in that currency. File imports never fetch prices or convert currencies. Quoted stock is treated as simultaneously available. Avoid entering the same physical supply twice.
+Choose the project currency before opening a new build. Keep tax-inclusive prices in that currency. Ordinary price files never fetch prices or convert currencies. The specialized EU quote importer for Czech home delivery can use a saved exchange rate. Quoted stock is treated as simultaneously available. Avoid entering the same physical supply twice.
 
 ## Parts lists
 
@@ -98,11 +98,43 @@ demo-1,2,D1,Demonstrator,Local,Town,9.50,2,0,EUR
 
 Replace the fictional number with the full set number including its suffix. Version defaults to 1. The streaming join reads direct, non-spare records from the requested inventory. It excludes figures and nested sets held in separate tables. Check for these and add reviewed contents through the individual BOM workflow when necessary. Connected lookup expands those references automatically. Only ordinary one-record-per-line UTF-8 bulk exports are supported.
 
+## EU seller quotes
+
+Use a connected Czech **Home delivery** result or its saved project. A quote describes one verified EU store shipping to Czechia. The same shop cannot supply a second copy of its stock via another marketplace. Reimporting the shop on the same marketplace replaces its whole quote. Use one valid VAT-inclusive delivery charge for the supported basket and include all mandatory handling. Do not combine incompatible shipping bands.
+
+Choose **BrickLink** or **Brick Owl** → **Add EU quote**. For several lines, choose **Parts table** and use the price template. The format is `part,color,stock,price,condition` for Rebrickable or mapped BrickLink IDs. For exact element matches use `elementId,stock,price,condition`. Stock is the available quantity. Price is per unit in the selected currency. A blank condition uses the shop default. Leave stock and price both blank to skip an item. Exact color is mandatory. Unsafe XML matches and missing guest IDs are counted and downloadable for review.
+
+For the CLI, pass one JSON file per seller with `--quote`. This fictional example assumes the lookup maps element 101. Replace it with an ID from the selected project. Use `confirmed: true` only after you check the actual terms.
+
+```json
+{
+  "channel": "BrickLink",
+  "seller": "Fictional Parts",
+  "origin": "DE",
+  "destination": "CZ",
+  "currency": "EUR",
+  "shipping": "6.00",
+  "service": "0",
+  "minimum": "1.50",
+  "condition": "new",
+  "confirmed": true,
+  "purchase": {
+    "kind": "parts",
+    "format": "element",
+    "text": "elementId,stock,price,condition\n101,6,0.35,new"
+  }
+}
+```
+
+The other parts formats are `rebrickable` and `bricklink`. For one complete set use `{"kind":"whole","number":"12345-1","price":"25.00"}` as the purchase. A figure uses `"kind":"figure"` with the exact assembly number in `lookup.assemblies`. A figure is a bundle supplied by the Donor sets switch. The optional shop URL must be a supported marketplace link. Foreign currency choices use the CNB rates in the lookup.
+
+Aggregate baskets are separate. The CLI accepts `--estimate` JSON with `source` (Brickonomics, Brick Owl or BrickLink), an ISO `at` timestamp, booleans `buildOnly`, `euOnly` and `newOnly`, and integer `required`, `covered`, `stores`, `total` and optional `shipping`. The two price fields use **integer CZK hundredths**. Total includes shipping. Required must equal the quantity of the corresponding scope. These comparisons do not supply stock.
+
 ## Results and export
 
 | Export | Includes |
 | --- | --- |
-| Shopping list | Seller, channel, listing, set number, quantities, units, line amounts and one shipping charge on the first row of each order. Add line totals and shipping. |
+| Shopping list | Seller, channel, listing, set number, quantities, units, line amounts and one shipping charge on the first row of each order. Add line totals and shipping. The separate service column is already included in shipping. Batch, element, shop currency and scope identify the order. |
 | Loose shopping list | Purchased loose units in Rebrickable CSV with condition, including any extras. |
 | Remaining parts | Loose purchases plus every still-missing piece after donors and owned stock. |
 | BrickLink Wanted List | Remaining parts as XML, only for compatible BrickLink projects. Review before uploading anywhere. |
@@ -121,6 +153,13 @@ Use **Save project** for a round trip, particularly for identifiers beginning wi
 Use Node 24 after installing the locked dependencies. Output goes to stdout. Import notes, partial-plan warnings and errors go to stderr. Partial plans are valid results with `status: "partial"`. Failed imports and failed optimizations exit nonzero.
 
 ```sh
+node src/cli.ts --set 40768 --delivery home --format project > ship.brick.json
+node src/cli.ts ship.brick.json --model-only --format orders
+node src/cli.ts ship.brick.json --model-only --format pick --batch 1 > order.csv
+node src/cli.ts ship.brick.json --rebuild --format bricklink --scope missing > missing.xml
+node src/cli.ts ship.brick.json --format brickowl --batch 1 > guest.csv
+node src/cli.ts ship.brick.json --format wishlist > wishlist.csv
+node src/cli.ts ship.brick.json --quote shop.json --estimate estimate.json --rebuild --format project > updated.brick.json
 node src/cli.ts --set 75192 --delivery home --format project > falcon.brick.json
 node src/cli.ts falcon.brick.json --rebuild --format orders
 node src/cli.ts falcon.brick.json --rebuild --strict --format unavailable
@@ -137,6 +176,8 @@ node src/cli.ts examples/harbor-light.ldr --owned examples/owned.csv --offers ex
 node src/cli.ts target.csv --catalog rebrickable --currency EUR --set-prices quotes.csv --inventories inventories.csv.gz --inventory-parts inventory_parts.csv.gz
 node src/cli.ts --help
 ```
+
+The `bricklink`, `brickowl` and `wishlist` exports take `--scope target` (default), `missing` or `unavailable`. Check stderr for omitted quantities. Compare with the full bill. For `brickowl` and `pick`, supply a one-based `--batch` when more than one file is needed. A Pick a Brick order CSV includes only items actually selected in that batch. `--model-only` changes the demand and excludes the original set.
 
 Use `--set` instead of a filename for Czech pricing with Rebrickable IDs. `--rebuild` excludes the entire original kit. `--no-sets` restricts purchases to loose parts. Omit `--budget` on a fresh lookup to use the whole-set price when available. `--budget unlimited` removes the limit. The `snapshot` format requires a prior `npm run build` and writes an offline HTML copy with the project embedded. Keep this file and saved projects private. Use UTF-8 output redirection.
 

@@ -236,9 +236,9 @@ function Guide({ c }: { c: Controls }) {
             with donor sets disabled.
           </p>
           <p>
-            Use tax-inclusive prices in a single currency. Check seller minimums, condition,
-            delivery and actual availability yourself. An incomplete list excludes missing pieces
-            from the price.
+            Keep project prices in a single currency. EU quotes can use the exchange rates saved
+            with a Czech home search. Check tax, seller minimums, condition, delivery and actual
+            availability yourself. An incomplete list excludes missing pieces from the price.
           </p>
           <p>
             Mark only truly internal pieces as hidden. Flexible colors never change the part design.
@@ -255,12 +255,20 @@ function Guide({ c }: { c: Controls }) {
             spending limit. Choose Donors + loose to exclude the original. Remove the limit for
             maximum coverage even if that means buying expensive sets for a few parts.
           </p>
+          <p>
+            Pick a Brick alone shows the cost of the available items before using your inventory.
+            BrickLink and Brick Owl accept lists for comparison. Add confirmed shop prices to
+            optimize with them, or use <strong>EU baskets</strong> to keep an estimated total
+            separate. Model only excludes complete catalog figures and sticker sheets. Prints stay
+            required.
+          </p>
           <h3>Your data</h3>
           <p>
-            Connected searches download public catalog and seller data. Pricing sends the selected
-            public inventory to KockarCZBricks for a stock check. Your private files, edits and
-            owned pieces stay local. Prices are cached for up to an hour and saved projects reopen
-            with the original snapshot.
+            Connected searches download public catalog and seller data. Pricing checks the public
+            set inventory with KockarCZBricks and, for home delivery, bricks24. The latter keeps the
+            list for seven days. Your private files, quotes, edits and owned pieces stay local.
+            Price checks reuse cached data for up to an hour. Saved projects keep their original
+            prices.
           </p>
           <p>
             Browser storage keeps the last project when available. Choose{' '}

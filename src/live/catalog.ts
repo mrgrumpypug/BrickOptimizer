@@ -158,7 +158,24 @@ export function indexCatalog(tables: Tables) {
     if (!pieces.length) throw new Error('No component inventory for ' + name + '.')
     return { items: mergeRows(pieces, 'rebrickable'), spares, figures, version: e.version }
   }
-  return { sets, editions, edition, include, expand }
+  function assemblies(name: string, raw: Map<string, Input[]>, version?: number) {
+    // Call only after expand has established a finite acyclic graph.
+    const counts = new Map<string, number>()
+    function visit(number: string, copies: number, v?: number) {
+      for (const row of children.get(edition(number, v)!.id) || []) {
+        const qty = safe(copies * row.copies)
+        if (row.figure) counts.set(row.name, safe((counts.get(row.name) || 0) + qty))
+        else visit(row.name, qty)
+      }
+    }
+    visit(name, 1, version)
+    return Array.from(counts, ([number, qty]) => ({
+      number,
+      qty,
+      items: expand(number, raw).items,
+    }))
+  }
+  return { sets, editions, edition, include, expand, assemblies }
 }
 
 export async function catalog(read: ReadSource, query: Query, progress: Progress) {
@@ -219,7 +236,12 @@ export async function catalog(read: ReadSource, query: Query, progress: Progress
           total +
           ' expanded pieces. Check figures and inventory version.',
       )
+    const sheets = new Set(
+      tables.parts.filter((r) => r.part_cat_id === '58').map((r) => r.part_num),
+    )
     const lookup: Lookup = {
+      assemblies: book.assemblies(query.set, raw, query.version),
+      stickers: target.items.filter((x) => sheets.has(x.part)),
       setNumber: query.set,
       inventoryVersion: target.version,
       versions,
@@ -265,7 +287,8 @@ export async function catalog(read: ReadSource, query: Query, progress: Progress
         donors.set(number, { ...bill, name: set.name })
     }
     if (unavailable)
-      warnings.push(unavailable + ' listed sets lacked usable inventories and were excluded.')
+      lookup.sources[0].detail +=
+        ' ' + unavailable + ' listed sets lacked usable inventories and were excluded.'
     return { target: target.items, name: title.name, lookup, donors }
   }
   return { build, family }

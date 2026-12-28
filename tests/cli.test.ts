@@ -1,4 +1,8 @@
 import test from 'node:test'
+import { tmpdir } from 'node:os'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { defaults } from '../src/core/project.ts'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import assert from 'node:assert/strict'
@@ -61,4 +65,84 @@ test('CLI keeps incomplete results separate from errors and never converts acros
     assert.equal(result.stdout, '')
     assert.ok(result.stderr)
   }
+})
+
+test('CLI can save an EU quote, export one cart and keep uncertain market mappings separate', (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'brickoptimizer-'))
+  t.after(() => rmSync(directory, { recursive: true, force: true }))
+  const input = join(directory, 'session.json')
+  const quoteFile = join(directory, 'shop.json')
+  const x = { part: 'a', color: '11', qty: 1 },
+    y = { part: 'b', color: '0', qty: 1 }
+  writeFileSync(
+    input,
+    JSON.stringify({
+      version: 1,
+      catalog: 'rebrickable',
+      currency: 'CZK',
+      name: 'Test',
+      target: [x, y],
+      owned: [],
+      settings: defaults(),
+      lookup: {
+        setNumber: '123-1',
+        inventoryVersion: 1,
+        versions: [1],
+        delivery: 'home',
+        declared: 2,
+        spares: 0,
+        figures: 1,
+        scanned: 0,
+        names: {},
+        colors: {},
+        warnings: [],
+        sources: [],
+        mappings: [{ part: x.part, color: x.color, element: '100', bricklink: ['other', '7'] }],
+        assemblies: [{ number: 'fig-1', qty: 1, items: [y] }],
+      },
+      offers: [
+        {
+          id: 'one',
+          seller: 'Pick a Brick',
+          channel: 'Pick a Brick',
+          price: 1000,
+          shipping: 500,
+          name: 'sample',
+          kind: 'loose',
+          items: [x],
+          elementId: '100',
+          stock: 1,
+          maxLines: 200,
+        },
+      ],
+    }),
+  )
+  writeFileSync(
+    quoteFile,
+    JSON.stringify({
+      channel: 'BrickLink',
+      seller: 'My shop',
+      origin: 'CZ',
+      destination: 'CZ',
+      currency: 'CZK',
+      shipping: '5.00',
+      service: '1.00',
+      minimum: '',
+      condition: 'new',
+      confirmed: true,
+      purchase: { kind: 'figure', number: 'fig-1', price: '12.00' },
+    }),
+  )
+  const result = run(input, '--quote', quoteFile)
+  assert.equal(result.status, 0, result.stderr)
+  assert.equal(JSON.parse(result.stdout).plan.total, 3300)
+  assert.equal(JSON.parse(run(input, '--quote', quoteFile, '--model-only').stdout).plan.total, 1500)
+  assert.match(run(input, '--format', 'pick').stdout, /100,1/)
+  assert.match(run(input, '--format', 'wishlist', '--scope', 'missing').stdout, /b,0,1/)
+  assert.equal(run(input, '--format', 'pick', '--batch', '2').status, 1)
+  assert.match(run(input, '--format', 'brickowl').stderr, /Omitted 1 of 2/)
+  const xml = run(input, '--format', 'bricklink')
+  assert.match(xml.stdout, /<ITEMID>other<\/ITEMID>/)
+  assert.match(xml.stderr, /Omitted 1 of 2/)
+  assert.equal(run(input, '--format', 'orders', '--scope', 'missing').status, 1)
 })

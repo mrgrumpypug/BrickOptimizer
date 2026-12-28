@@ -1,3 +1,4 @@
+import type { Estimate } from './lookup.ts'
 import type { Highs } from 'highs'
 import {
   count,
@@ -8,6 +9,9 @@ import {
   validateProject,
   sameContents,
   shippingDue,
+  activeBill,
+  serviceDue,
+  orderTerms,
 } from './project.ts'
 import type { Item, Need, Offer, Project } from './project.ts'
 import { choose } from './solver.ts'
@@ -26,7 +30,11 @@ export interface Order {
   channel: string
   seller: string
   shipping: number
+  /** Included in shipping, separately itemized for verification. */
+  service?: number
+  batch?: number
   subtotal: number
+  nativeSubtotal?: { currency: string; amount: number }
   purchases: Purchase[]
 }
 export interface Summary {
@@ -58,6 +66,8 @@ export interface Plan extends Summary {
 }
 export interface Comparison {
   plan: Plan
+  estimates?: Estimate[]
+  pick?: Summary & { shipping: number; orders: number }
   looseOnly?: Summary
   exactOnly?: Summary
   rebuild?: Summary
@@ -82,11 +92,12 @@ export function eligible(p: Project) {
 }
 
 function compute(highs: Highs, p: Project): Plan {
+  const target = activeBill(p)
   const flexible = p.settings.allowHiddenColors
   const owned = p.settings.useOwned ? p.owned : []
   const { selected, maxCovered, maxAvailable, stockShortfall, cost } = choose(
     highs,
-    p.target,
+    target,
     owned,
     eligible(p),
     flexible,
@@ -112,14 +123,16 @@ function compute(highs: Highs, p: Project): Plan {
     if (p.catalog !== 'rebrickable' || item.color !== '9999') index(byPart, item.part, bin)
   }
   for (const item of owned) deposit(item, null)
-  for (const { offer, units } of selected) {
+  for (const { offer, units, batch } of selected) {
     const { items, stock: _, shipping, ...listing } = offer
     const { id, kind, channel, seller, price } = listing
-    const key = sellerKey(offer)
+    const key = sellerKey(offer) + '#' + batch
+    if (purchases.has(id) || units > offer.stock) throw new Error('Duplicate or oversold listing.')
     const order: Order = orders.get(key) || {
       channel,
       seller,
       shipping,
+      ...(offer.maxLines ? { batch } : {}),
       subtotal: 0,
       purchases: [],
     }
@@ -169,7 +182,7 @@ function compute(highs: Highs, p: Project): Plan {
 
   // First assign exact colors to every row. Only then may surplus stock
   // fill flexible slots. Visible units have priority within each row.
-  const unfilled = p.target.map((row) => {
+  const unfilled = target.map((row) => {
     const missing = take(row, row.qty, exact.get(itemKey(row)))
     const flex = flexible ? Math.min(missing, row.hidden || 0) : 0
     return { row, fixed: missing - flex, flex, missing }
@@ -187,18 +200,22 @@ function compute(highs: Highs, p: Project): Plan {
   for (const { part, color, qty, source } of bins) {
     if (qty > 0) (source === null ? ownedRemaining : left).push({ part, color, qty })
   }
-  const required = count(p.target),
+  const required = count(target),
     covered = fromOwned + fromSets + fromLoose,
     missing = count(shortfall)
   let subtotal = 0,
     shipping = 0
   for (const order of orders.values()) {
-    const { minimum } = order.purchases[0]
-    if (minimum && order.subtotal < minimum) throw new Error('Order is below the seller minimum.')
-    order.shipping = shippingDue(
-      { ...order.purchases[0], shipping: order.shipping },
-      order.subtotal,
-    )
+    const terms = orderTerms(order.purchases[0])
+    const { minimum, maxLines } = terms
+    const basis = order.purchases.reduce((s, q) => safe(s + orderTerms(q).price * q.units), 0)
+    if (maxLines && order.purchases.length > maxLines)
+      throw new Error('Order exceeds the seller line limit.')
+    if (terms.native) order.nativeSubtotal = { currency: terms.native.currency, amount: basis }
+    const service = serviceDue(terms, basis)
+    if (service) order.service = service
+    if (minimum && basis < minimum) throw new Error('Order is below the seller minimum.')
+    order.shipping = shippingDue({ ...terms, shipping: order.shipping }, basis)
     subtotal += order.subtotal
     shipping += order.shipping
   }
@@ -258,6 +275,7 @@ export function compare(highs: Highs, input: unknown, cache?: RouteCache): Compa
     const key = p.lookup
       ? JSON.stringify({
           ...p,
+          lookup: { ...p.lookup, estimates: undefined },
           settings: {
             ...p.settings,
             useSets: undefined,
@@ -293,9 +311,40 @@ export function compare(highs: Highs, input: unknown, cache?: RouteCache): Compa
     p.settings.useSets &&
     eligible(p).some((o) => o.kind === 'loose')
   ) {
-    result.looseOnly = scenario({ useSets: false, includeOriginal: false })
+    // A proven optimum using no sets is also feasible and optimal in the
+    // loose-only subset. Do not copy the wider market's stock diagnostics.
+    if (plan.orders.every((o) => o.purchases.every((q) => q.kind === 'loose'))) {
+      const { required, covered, missing, total } = plan
+      result.looseOnly = { required, covered, missing, total }
+    } else result.looseOnly = scenario({ useSets: false, includeOriginal: false })
   }
   if (p.lookup && !p.settings.inventoryOnly) {
+    const estimates = p.lookup.estimates?.filter((e) => e.buildOnly === !!p.settings.buildOnly)
+    if (estimates?.length) result.estimates = estimates
+    // Standalone shop comparison uses all requested parts at list price,
+    // before applying a personal budget, inventory or channel preferences.
+    const pick = p.offers.filter((o) => o.channel === 'Pick a Brick' && o.elementId && o.stock)
+    if (pick.length) {
+      let cart = cache?.plans.get('standalone-pick')
+      if (!cart) {
+        cart = compute(highs, {
+          ...p,
+          offers: pick,
+          settings: {
+            ...p.settings,
+            budget: undefined,
+            useLoose: true,
+            useSets: false,
+            useOwned: false,
+            disabledChannels: [],
+            allowHiddenColors: false,
+          },
+        })
+        cache?.plans.set('standalone-pick', cart)
+      }
+      const { required, covered, missing, total, shipping, orders } = cart
+      result.pick = { required, covered, missing, total, shipping, orders: orders.length }
+    }
     for (const o of p.offers) {
       if (
         !originalSet(p, o) ||

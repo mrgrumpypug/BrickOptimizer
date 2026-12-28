@@ -30,7 +30,9 @@ import {
 } from 'lucide-preact'
 import { Budget, Routes, Sources } from './connected.tsx'
 import { looseTerms, providers } from '../core/lookup.ts'
-import { count, itemKey } from '../core/project.ts'
+import { looseCSV } from '../formats/report.ts'
+import { MarketTools, PickDownload } from './sourcing.tsx'
+import { activeBill, count, itemKey, decimal } from '../core/project.ts'
 import type { Item, Project, Settings } from '../core/project.ts'
 import type { Comparison, Plan, Purchase } from '../core/plan.ts'
 import {
@@ -41,6 +43,7 @@ import {
   Color,
   Empty,
   formattedPrice,
+  download,
   plural,
   Part,
   sampleImage,
@@ -93,7 +96,7 @@ function SettingsPanel({ c }: { c: Controls }) {
     update({ ...p, settings: { ...s, ...changes } })
   }
   const channels = [...new Set(p.offers.map((o) => o.channel))].sort()
-  const hidden = p.target.reduce((sum, x) => sum + (x.hidden || 0), 0)
+  const hidden = activeBill(p).reduce((sum, x) => sum + (x.hidden || 0), 0)
   return (
     <aside class={'card preferences' + (expanded ? ' expanded' : '')}>
       <div class="section-title">
@@ -343,7 +346,10 @@ function Hero({ comparison, c }: { comparison: Comparison; c: Controls }) {
           )}
         </div>
         <div class="target-name">
-          <h1>{p.name}</h1>
+          <h1>
+            {p.name}
+            {p.settings.buildOnly ? ' · Model only' : ''}
+          </h1>
           <button
             class="icon subtle"
             aria-label="Rename build"
@@ -354,10 +360,10 @@ function Hero({ comparison, c }: { comparison: Comparison; c: Controls }) {
         </div>
         <div class="metadata">
           <span>{plural(plan.required, 'piece')}</span>
-          <span>{plural(p.target.length, 'variant')}</span>
+          <span>{plural(activeBill(p).length, 'variant')}</span>
           <span>{catalogsText[p.catalog]}</span>
           <button class="link" onClick={() => go('Bill of materials')}>
-            View BOM <ChevronRight size={15} />
+            {p.settings.buildOnly ? 'Full set BOM' : 'View BOM'} <ChevronRight size={15} />
           </button>
         </div>
         <Breakdown plan={plan} />
@@ -375,7 +381,7 @@ function Hero({ comparison, c }: { comparison: Comparison; c: Controls }) {
 
 function InventoryMosaic({ p }: { p: Project }) {
   // Stable stepped skyline from the largest lines in the bill.
-  const sorted = [...p.target].sort((a, b) => b.qty - a.qty)
+  const sorted = [...activeBill(p)].sort((a, b) => b.qty - a.qty)
   const colors = ['#fa692e', '#1e3848', '#efc563', '#4aa68c', '#4880cc', '#d0dbe0']
   const bricks = []
   for (let h = 0; h < 3; h++) {
@@ -415,7 +421,7 @@ function PartTable({
   rows: Item[]
   amount?: string
   price?: (i: number) => number
-  lot?: (i: number) => string
+  lot?: (i: number) => ComponentChildren
 }) {
   const { query, setQuery, paging, results } = usePaged(rows, (x, q) => matches(p, x, q), 24)
   return (
@@ -511,7 +517,23 @@ function PurchaseRow({
       <PartTable
         p={p}
         rows={loose!.map((x) => ({ ...items.get(x.id)!, qty: x.units }))}
-        lot={p.lookup ? (i) => loose![i].id + ' · ' + loose![i].name : undefined}
+        lot={
+          p.lookup
+            ? (i) => {
+                const item = loose![i]
+                const label = item.quotedAt
+                  ? item.channel + ' · ' + item.condition
+                  : item.id + ' · ' + item.name
+                return item.url ? (
+                  <a href={item.url} rel="noreferrer noopener" target="_blank">
+                    {label}
+                  </a>
+                ) : (
+                  label
+                )
+              }
+            : undefined
+        }
         price={(i) => loose![i].units * loose![i].price}
       />
     )
@@ -559,16 +581,27 @@ function Orders({ c, plan }: { c: Controls; plan: Plan }) {
           p.lookup &&
           order.channel === providers.kockar.name &&
           loose.some((x) => x.id.startsWith('K-'))
+        const german =
+          p.lookup &&
+          order.channel === providers.bricks24.name &&
+          loose.some((x) => x.id.startsWith('B24-'))
         return (
-          <section class="order" key={JSON.stringify([order.channel, order.seller])}>
+          <section class="order" key={JSON.stringify([order.channel, order.seller, order.batch])}>
             <div class="order-heading">
               <Store size={17} />
-              <strong>{order.seller}</strong>
+              <strong>
+                {order.seller}
+                {order.batch ? ' · ' + order.batch : ''}
+              </strong>
               {order.channel !== order.seller && <span>{order.channel}</span>}
-              {checker && (
+              {(checker || german) && (
                 <a
                   class="source-link"
-                  href="https://www.kockarczbricks.cz/doplnit/en/seznam"
+                  href={
+                    german
+                      ? 'https://bricks24-market.de/en/teileliste'
+                      : 'https://www.kockarczbricks.cz/doplnit/en/seznam'
+                  }
                   target="_blank"
                   rel="noopener noreferrer"
                 >
@@ -580,7 +613,11 @@ function Orders({ c, plan }: { c: Controls; plan: Plan }) {
                 <Truck size={15} />
                 {order.shipping
                   ? price(order.shipping) +
-                    (p.lookup?.delivery === 'pickup' ? ' pickup' : ' shipping')
+                    (order.service
+                      ? ' delivery & fees'
+                      : p.lookup?.delivery === 'pickup'
+                        ? ' pickup'
+                        : ' shipping')
                   : p.lookup?.delivery === 'pickup'
                     ? 'Free pickup'
                     : 'Free shipping'}
@@ -591,6 +628,52 @@ function Orders({ c, plan }: { c: Controls; plan: Plan }) {
             ))}
             {!!loose.length && (
               <PurchaseRow p={p} loose={loose} plan={plan} key={'loose' + index} />
+            )}
+            {!!loose.length &&
+              p.catalog === 'rebrickable' &&
+              order.channel !== providers.pab.name && (
+                <p class="parcel-note market-row">
+                  <button
+                    class="link"
+                    onClick={() =>
+                      download(
+                        (p.lookup?.setNumber || 'parts') +
+                          '-' +
+                          (index + 1) +
+                          '-' +
+                          order.seller.replace(/[^\w-]/g, '-') +
+                          '.csv',
+                        looseCSV(p, { ...plan, orders: [order] }),
+                      )
+                    }
+                  >
+                    <FileDown />
+                    {order.seller} · {plural(loose.length, 'listing')} · CSV
+                  </button>
+                  {loose[0].quotedAt && loose[0].url && (
+                    <a
+                      href={loose[0].url}
+                      rel="noopener noreferrer"
+                      target="_blank"
+                      class="source-link"
+                    >
+                      Check quote
+                      <ArrowUpRight />
+                    </a>
+                  )}
+                </p>
+              )}
+            {order.nativeSubtotal && (
+              <p class="parcel-note">
+                {order.nativeSubtotal.currency} {decimal(order.nativeSubtotal.amount)} in parts
+                before fees. CZK estimates round each converted unit.
+              </p>
+            )}
+            {!!order.service && (
+              <p class="parcel-note">Includes {price(order.service)} in service fees.</p>
+            )}
+            {order.batch && order.channel === providers.pab.name && (
+              <PickDownload p={p} plan={plan} batch={order.batch} />
             )}
             {checker && (
               <p class="parcel-note">
@@ -612,7 +695,10 @@ function Orders({ c, plan }: { c: Controls; plan: Plan }) {
             <strong>{price(plan.subtotal)}</strong>
           </div>
           <div>
-            <span>Shipping · {plural(plan.orders.length, 'seller')}</span>
+            <span>
+              {plan.orders.some((o) => o.service) ? 'Shipping & fees' : 'Shipping'} ·{' '}
+              {plural(plan.orders.length, plan.orders.some((o) => o.batch) ? 'order' : 'seller')}
+            </span>
             <strong>{price(plan.shipping)}</strong>
           </div>
           <div>
@@ -884,6 +970,7 @@ export function Planner({
       {p.lookup && (
         <>
           {result && <Routes c={c} result={result} />}
+          {result && <MarketTools c={c} result={result} />}
           <Sources p={p} />
         </>
       )}

@@ -2,13 +2,13 @@ import { createHash } from 'node:crypto'
 import { money, integer, numberField } from '../core/project.ts'
 import type { Item, Offer } from '../core/project.ts'
 import { looseTerms, providers, storeLink } from '../core/lookup.ts'
-import type { Delivery, Source, Progress } from '../core/lookup.ts'
+import type { Delivery, Source, Progress, Crosswalk } from '../core/lookup.ts'
 import { day, quoteLife, readText } from './remote.ts'
 import type { ReadSource } from './remote.ts'
 
 export type SetPrice = Pick<
   Offer,
-  'price' | 'stock' | 'shipping' | 'threshold' | 'reducedShipping' | 'url' | 'seller'
+  'price' | 'stock' | 'shipping' | 'threshold' | 'reducedShipping' | 'url' | 'seller' | 'origin'
 > & { setNumber: string }
 type Shop = 'legenio' | 'sparkys'
 const clean = (s: string) =>
@@ -267,28 +267,36 @@ export async function repubrick(
     .find((s) => categories.has(s))
   if (!slug) return
   const pickup = delivery === 'pickup'
-  const rateFile = await read('cr-delivery.html', providers.repubrick.url, quoteLife)
+  const pageFile = async (page: number) => {
+    const path = origin + slug + '/' + (page === 1 ? '' : '?page=' + page)
+    const file = await read('cr-' + slug + '-' + page + '.html', path, quoteLife)
+    return { html: await readText(file), at: file.at }
+  }
+  progress(providers.repubrick.name + ' · checking themed sets and delivery')
+  const [rateFile, first] = await Promise.all([
+    read('cr-delivery.html', providers.repubrick.url, quoteLife),
+    pageFile(1),
+  ])
   const rates = czechRates(await readText(rateFile), pickup)
   const offers = new Map<string, SetPrice>()
   let oldest = rateFile.at
-  let pages = 1
-  for (let page = 1; page <= pages; page++) {
-    progress(
-      providers.repubrick.name +
-        ' · comparing themed sets, page ' +
-        page +
-        (page === 1 ? '' : ' of ' + pages),
-    )
-    const path = origin + slug + '/' + (page === 1 ? '' : '?page=' + page)
-    const file = await read('cr-' + slug + '-' + page + '.html', path, quoteLife)
+  const add = (file: typeof first) => {
     oldest = Math.min(oldest, file.at)
-    const parsed = czechPage(await readText(file), rates)
-    if (page === 1) {
-      pages = parsed.pages
-      if (!Number.isInteger(pages) || pages < 1 || pages > 200)
-        throw new Error('Invalid category pagination.')
-    }
-    for (const q of parsed.sets) if (q.price > 0) offers.set(q.setNumber, q)
+    const result = czechPage(file.html, rates)
+    for (const q of result.sets) if (q.price > 0) offers.set(q.setNumber, q)
+    return result.pages
+  }
+  const pages = add(first)
+  if (!Number.isInteger(pages) || pages < 1 || pages > 200)
+    throw new Error('Invalid category pagination.')
+  // The host can take many seconds to respond. Keep two rate-spaced reads
+  // in flight, committing the results in page order for reproducible stock.
+  for (let page = 2; page <= pages; page += 2) {
+    const index = page < pages ? [page, page + 1] : [page]
+    progress(
+      providers.repubrick.name + ' · comparing themed sets, ' + index.join('–') + ' of ' + pages,
+    )
+    for (const result of await Promise.all(index.map(pageFile))) add(result)
   }
   if (!offers.size) throw new Error('No confirmed prices in the category.')
   const source: Source = {
@@ -397,6 +405,12 @@ export function looseQuotes(payload: unknown, target: Item[], pickup: boolean) {
     for (const [id] of row.l) counts.set(id, (counts.get(id) || 0) + 1)
   }
   const offers: Offer[] = []
+  const mappings: Crosswalk[] = []
+  const ids = new Map<string, number>()
+  for (const row of response.rows) {
+    const id = JSON.stringify([row.d.toLowerCase(), row.b])
+    ids.set(id, (ids.get(id) || 0) + 1)
+  }
   const name = providers.kockar.name
   let skipped = 0
   for (const [i, row] of response.rows.entries()) {
@@ -404,6 +418,15 @@ export function looseQuotes(payload: unknown, target: Item[], pickup: boolean) {
     if (!/^[a-z0-9._-]+$/i.test(row.d)) {
       skipped++
       continue
+    }
+    // Unsold, untranslated Rebrickable tokens may be echoed verbatim by
+    // the checker. A confirmed match, or an explicit conversion, is required.
+    if (
+      (row.b === 0) === (color === '9999') &&
+      ids.get(JSON.stringify([row.d.toLowerCase(), row.b])) === 1 &&
+      (row.d !== part || (row.l.length && row.l.some(([id]) => counts.get(id) === 1)))
+    ) {
+      mappings.push({ part, color, bricklink: [row.d, String(row.b)] })
     }
     for (const [id, stock, unit, used] of row.l) {
       if (counts.get(id) !== 1 || (row.b === 0) !== (color === '9999')) {
@@ -427,7 +450,7 @@ export function looseQuotes(payload: unknown, target: Item[], pickup: boolean) {
     }
   }
   if (!offers.length) throw new Error('No matching exact lots in stock.')
-  return { offers, skipped }
+  return { offers, skipped, mappings }
 }
 
 export async function looseStore(publicBill: Item[], delivery: Delivery, read: ReadSource) {
@@ -443,7 +466,7 @@ export async function looseStore(publicBill: Item[], delivery: Delivery, read: R
     quoteLife,
     body,
   )
-  const { offers, skipped } = looseQuotes(
+  const { offers, skipped, mappings } = looseQuotes(
     JSON.parse(await readText(file)),
     publicBill,
     delivery === 'pickup',
@@ -463,5 +486,5 @@ export async function looseStore(publicBill: Item[], delivery: Delivery, read: R
       looseTerms.maxGrams / 1000 +
       ' kg. Confirm rates and packed weight.',
   }
-  return { offers, skipped, source }
+  return { offers, skipped, source, mappings }
 }

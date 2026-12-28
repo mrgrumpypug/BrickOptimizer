@@ -3,11 +3,17 @@
 ## Look up a real set
 
 1. Extract the ZIP to a writable folder. With [Node.js 24](https://nodejs.org/) or newer installed, double-click **BrickOptimizer.cmd** on Windows. On macOS or Linux run `node BrickOptimizer.server.cjs --open` in this folder. Leave the local service running while searching. Close its window or press Ctrl+C to stop it.
-2. Enter a set number such as **75192** and choose **Find set**. The first search downloads the public catalog. Home delivery and pickup use Czech prices in CZK. **BOM only** loads the bill of materials without contacting stores.
+2. Choose the **40768** shortcut, or enter a number such as **75192** and choose **Find set**. The first search downloads the public catalog. Home delivery includes Czech and German sellers and Pick a Brick, priced in CZK for Czechia. Pickup uses domestic stores. **BOM only** loads the bill of materials without contacting stores.
 3. Compare the three routes, then expand a seller's purchases. If a whole set is available, its delivered price becomes your starting **Spending limit**. Set a different amount or remove the limit to see the maximum possible coverage. Exclude sellers or turn on **New pieces only** under **Plan settings**.
 4. A partial price pays for the covered pieces only. **Export plan → Missing only** lists what you still need. **Sources** shows timestamps and delivery assumptions. Check the set edition, fee, stock and packed weight before buying. The planner never places an order.
 
-Pricing checks use the public set inventory. Your own parts, files and edits stay local. A new search replaces the target and quotes. Save a project before switching sets. [How set search works](https://github.com/mrgrumpypug/BrickOptimizer/blob/main/docs/lookup.md) explains the sellers, limits and cache.
+### Compare the rebuild with a complete box
+
+Choose **Donors + loose** to exclude the original. **Pick a Brick alone** shows how many components the manufacturer's shop lists and the corresponding delivered cost. If the set includes catalog figures or sticker sheets, try **Model only**. Printed pieces remain required. Compare complete plans with complete plans.
+
+For home delivery, choose **BrickLink** or **Brick Owl**. Download the missing pieces or the full list and review any ID omissions. Use the marketplace link yourself, select EU sellers shipping to Czechia and check condition, quantities, fees, VAT and shop minimums. Choose **Add EU quote** to include confirmed prices, one quote per seller. For a combined estimate without individual prices, choose **EU baskets**. These totals stay separate. No keys are needed. Marketplace seller prices are not collected automatically.
+
+Open a seller's CSV in the plan to see that order's items. Pick a Brick orders have separate files of up to 200 lines. Uploaded files, stock you own, marketplace quotes and edits stay local. Stock checks send the public set list to KockarCZBricks and, for home delivery, bricks24. The latter keeps the list for seven days. Refreshing the same home-delivery inventory keeps local marketplace quotes and their original dates. Save before switching sets. [How set search works](https://github.com/mrgrumpypug/BrickOptimizer/blob/main/docs/lookup.md) explains the sellers, limits and cache.
 
 **Appearance** in the top bar offers System, Dark and Light. System follows the device and defaults to dark when no preference is available.
 
@@ -30,7 +36,7 @@ The Harbor Lighthouse, its three donors, their identifiers and all prices are ex
 1. Choose **Import BOM** and load the build you want. CSV, TSV, part-only Wanted List XML, LDraw LDR or MPD and some readable Studio IO files work. If the file is encrypted, export a Parts List or LDraw file in Studio. Set the currency and keep part and color IDs in one catalog.
 2. Under **Inventory**, add loose pieces or a set you already own and can dismantle. Skip this step if you have no inventory.
 3. Under **Offers**, add one donor with its contents and price, or use **Import multiple donor sets**. For several donors, select the files together, fill the price column and check seller, stock and shipping. **Import prices** accepts loose prices or a full list of offers.
-4. In **Planner**, choose the channels to include. Check any shortfall before comparing costs. Shipping applies once per seller and channel, with an optional lower rate based on order subtotal. Include tax in your prices. Verify quantities, minimum orders, condition and delivery before buying.
+4. In **Planner**, choose the channels to include. Check any shortfall before comparing costs. Shipping applies once per order, with an optional lower rate based on the subtotal. Include tax in your prices. Verify quantities, minimum orders, condition and delivery before buying.
 
 File imports stay local. The planner can only compare the offers you load or retrieve. A BOM match cannot establish structural safety.
 

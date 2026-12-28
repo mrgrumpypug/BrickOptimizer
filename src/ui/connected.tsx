@@ -131,6 +131,14 @@ async function retrieve(query: Query, signal: AbortSignal, status: (m: string) =
   return result
 }
 
+const comparisons = [
+  ['40768', 'Shuttlepod'],
+  ['40899', 'Astro Bot'],
+  ['75192', 'Falcon'],
+  ['75218', 'X-Wing'],
+  ['75904', 'Mystery Mansion'],
+] as const
+
 export function FindSet({ c }: { c: Controls }) {
   const { project: p } = c
   const info = p.lookup
@@ -148,8 +156,7 @@ export function FindSet({ c }: { c: Controls }) {
     }
   }, [p])
   const same = !!info && [info.setNumber, info.setNumber.replace(/-1$/, '')].includes(value.trim())
-  async function submit(e: Event) {
-    e.preventDefault()
+  async function find(value: string, keepEdition: boolean) {
     if (pending.current) return
     warn('')
     const controller = new AbortController()
@@ -158,7 +165,7 @@ export function FindSet({ c }: { c: Controls }) {
       const set = normalizeSet(value)
       setProgress('Looking up ' + set)
       const fresh = await retrieve(
-        { set, delivery: method, version: same ? version : undefined },
+        { set, delivery: method, version: keepEdition ? version : undefined },
         controller.signal,
         setProgress,
       )
@@ -182,7 +189,13 @@ export function FindSet({ c }: { c: Controls }) {
   }
   return (
     <section class="find-wrap" aria-label="Set lookup">
-      <form class="find-set card" onSubmit={submit}>
+      <form
+        class="find-set card"
+        onSubmit={(e) => {
+          e.preventDefault()
+          void find(value, same)
+        }}
+      >
         <label class="number-entry">
           <Search />
           <input
@@ -247,6 +260,24 @@ export function FindSet({ c }: { c: Controls }) {
           </button>
         )}
       </form>
+      {!progress && (
+        <div class="quick-sets" role="group" aria-label="Comparison sets">
+          {comparisons.map(([id, label]) => (
+            <button
+              type="button"
+              class="link"
+              key={id}
+              aria-current={info?.setNumber === id + '-1' ? 'true' : undefined}
+              onClick={() => {
+                setValue(id)
+                void find(id, false)
+              }}
+            >
+              {label} <span>{id}</span>
+            </button>
+          ))}
+        </div>
+      )}
       {progress && (
         <p class="lookup-progress" role="status">
           <LoaderCircle class="spin" />
@@ -256,7 +287,8 @@ export function FindSet({ c }: { c: Controls }) {
       <ErrorLine error={error} />
       {!progress && !info && (
         <p class="lookup-note">
-          Search checks a public set list with Czech shops. Your own parts stay on this device.
+          Home delivery checks Pick a Brick and Czech and German shops. Stock checks use the public
+          set list. bricks24 retains it for seven days. Your own parts stay local.
         </p>
       )}
     </section>
@@ -267,7 +299,9 @@ const stamp = (date: string) =>
   new Date(date).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 export function Sources({ p }: { p: Project }) {
   const info = p.lookup!
-  const shops = info.sources.filter((s) => s.provider !== 'rebrickable' && s.provider !== 'brickuj')
+  const shops = info.sources.filter(
+    (s) => s.provider !== 'rebrickable' && s.provider !== 'brickuj' && s.provider !== 'cnb',
+  )
   const first = shops.map((s) => s.at).sort()[0]
   const stale = first && Date.now() - Date.parse(first) >= 3_600_000
   return (
@@ -303,6 +337,18 @@ export function Sources({ p }: { p: Project }) {
               <small>{stamp(s.at)}</small>
             </div>
           ))}
+          {[...new Map(p.offers.filter((o) => o.quotedAt).map((o) => [o.seller, o])).values()].map(
+            (o) => (
+              <div key={o.seller}>
+                <strong>{o.channel}</strong>
+                <p>
+                  {o.seller} · {o.origin} · local quote for Czech delivery. Check the original
+                  listing.
+                </p>
+                <small>{stamp(o.quotedAt!)}</small>
+              </div>
+            ),
+          )}
           {!!shops.length && (
             <p>
               Price checks reuse local data for up to one hour. Prices cover the listed sellers and
@@ -318,6 +364,12 @@ export function Sources({ p }: { p: Project }) {
           {w}
         </p>
       ))}
+      {p.offers.some((o) => o.quotedAt && Date.now() - Date.parse(o.quotedAt) > 3600000) && (
+        <p class="notice warn">
+          <CircleAlert />
+          Local marketplace quotes are over an hour old. Verify stock and fees with each shop.
+        </p>
+      )}
       {stale && (
         <p class="notice warn">
           <CircleAlert />
