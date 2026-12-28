@@ -260,6 +260,46 @@ function oracle(p: Project) {
   return best
 }
 
+test('a complete figure and loose pieces can meet the shop minimum without buying duplicates', () => {
+  const figure = ['head', 'torso', 'legs', 'hair'].map((name) => part(name))
+  const shop = { seller: 'parts', kind: 'loose' as const, minimum: 600, shipping: 150 }
+  const p = project(
+    [...figure, part('plate', 2), part('window')],
+    [
+      set('pilot', 1000, figure, { seller: 'figures', shipping: 200 }),
+      set('cheap plate', 100, [part('plate')], { ...shop, stock: 5 }),
+      set('other plate', 200, [part('plate')], shop),
+      set('window', 300, [part('window')], shop),
+      set('duplicate hair', 100, [part('hair')], shop),
+    ],
+  )
+  const r = optimize(highs, p)
+  assert.deepEqual([r.covered, r.total, r.shipping, r.fromSets, r.fromLoose], [7, 1950, 350, 4, 3])
+  assert.deepEqual(r.leftovers, [])
+  assert.deepEqual([-r.covered, r.total, r.swapped - r.covered, 7], oracle(p))
+})
+
+test('surplus inside a donor or required by a seller is counted even when credited demand is exact', () => {
+  for (const minimum of [300, 400]) {
+    for (const extra of [[], [part('unused')], [part('pilot')]]) {
+      const shop = { seller: 'parts', kind: 'loose' as const, minimum, shipping: 95 }
+      const p = project(
+        [part('pilot'), part('helmet'), part('plate', 3)],
+        [
+          set('donor', 900, [part('pilot'), part('helmet'), ...extra]),
+          set('plate', 100, [part('plate')], { ...shop, stock: 5 }),
+        ],
+      )
+      const r = optimize(highs, p)
+      const surplus = r.leftovers.reduce((sum, item) => sum + item.qty, 0)
+      assert.equal(r.covered, 5)
+      assert.equal(r.total, 995 + minimum)
+      assert.equal(surplus, (minimum === 400 ? 1 : 0) + extra.length)
+      assert.deepEqual([-r.covered, r.total, r.swapped - r.covered, r.covered + surplus], oracle(p))
+    }
+  }
+})
+
 test('agrees with exhaustive baskets and per-piece matching on 250 seeded markets with and without order rules', () => {
   let seed = 41072
   const draw = (n: number) => {

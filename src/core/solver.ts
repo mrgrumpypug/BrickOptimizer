@@ -103,11 +103,12 @@ class Matrix {
           ? this.coverage.reduce((n, c, j) => safe(n - c * result[j]), floor)
           : floor
         if (bought === lower) break
-        // At a proven price, try exact loose quantities first. Tight row
-        // bounds can avoid a long search through surplus combinations at
-        // a shop threshold. A restricted result is accepted only if it
-        // reaches the independent lower bound on units bought.
-        if (this.exactDemand.length && this.pieces.every((n) => n <= 1) && lower > 0) {
+        // A figure or small bundle can fit the bill exactly. Try tight rows
+        // at the proven price if the incumbent bundles could fit by count.
+        // The size test only selects a shortcut. Credits can be clipped, so
+        // the certificate below still counts every actual piece purchased.
+        const bundled = this.pieces.reduce((n, c, j) => (c > 1 ? safe(n + c * result[j]) : n), 0)
+        if (this.exactDemand.length && lower > 0 && bundled <= lower) {
           minimumUnits = lower
           exactUpper = this.upper.slice()
           for (const row of this.exactDemand) exactUpper[row] = this.lower[row]

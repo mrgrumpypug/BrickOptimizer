@@ -6,7 +6,7 @@ import { pack } from '../core/workspace.ts'
 import { reader } from './remote.ts'
 import { search } from './search.ts'
 
-export const serviceId = 'BrickOptimizer/0.3.0'
+export const serviceId = 'BrickOptimizer/0.3.1'
 export function parseQuery(url: URL): Query {
   const args = url.searchParams
   for (const key of args.keys()) {

@@ -1,6 +1,6 @@
 {
   "name": "brickoptimizer",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Local rebuild planner with set lookup, stock, shipping and offline imports",
   "private": true,
   "license": "SEE LICENSE IN LICENSE",
