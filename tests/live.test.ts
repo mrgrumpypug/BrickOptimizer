@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'
@@ -465,6 +465,10 @@ test('local HTTP companion rejects cross-origin lookups, arbitrary input and upl
     server.closeAllConnections()
   })
   const origin = 'http://127.0.0.1:' + (server.address() as AddressInfo).port
+  const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
+  const status = await fetch(origin + '/status')
+  assert.equal(status.status, 200)
+  assert.equal(await status.text(), 'BrickOptimizer/' + pkg.version)
   const lookup = origin + '/api/lookup?set=100'
   const headers = { 'x-brickoptimizer': 'lookup' }
   const page = await fetch(origin)

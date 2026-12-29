@@ -1,12 +1,14 @@
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import manifest from '../../package.json' with { type: 'json' }
 import { deliveries, normalizeSet } from '../core/lookup.ts'
 import type { Delivery, Query } from '../core/lookup.ts'
 import { pack } from '../core/workspace.ts'
 import { reader } from './remote.ts'
 import { search } from './search.ts'
 
-export const serviceId = 'BrickOptimizer/0.3.1'
+// The launcher may reuse a running companion only for the same app version.
+export const serviceId = 'BrickOptimizer/' + manifest.version
 export function parseQuery(url: URL): Query {
   const args = url.searchParams
   for (const key of args.keys()) {
