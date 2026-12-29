@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import init from 'highs'
+import init, { type Model } from 'highs'
 import { compare, optimize } from '../src/core/plan.ts'
 import type { Item, Need, Offer, Project } from '../src/core/project.ts'
 import { defaults, money, mergeRows, validateProject } from '../src/core/project.ts'
@@ -259,6 +259,73 @@ function oracle(p: Project) {
   visit(0)
   return best
 }
+
+test('a feasible zero-gap price is checked for a one-cent improvement before surplus ties', (t) => {
+  const p = project(
+    [part('plate')],
+    [set('exact', 201, [part('plate')]), set('spare', 200, [part('plate', 2)])],
+  )
+  // Simulate a first price solve that returns a feasible basket one cent
+  // above the actual optimum. The second pass must recover the cheaper one.
+  const withModel = highs.withModel.bind(highs)
+  let injected = 0
+  let inject = true
+  t.mock.method(highs, 'withModel', (run: (m: Model) => unknown) =>
+    withModel((m) => {
+      const pass = m.passModel.bind(m)
+      m.passModel = (input) => {
+        if (!inject || input.colCost?.[0] !== 201) return pass(input)
+        inject = false
+        injected++
+        const cost = Array.from(input.colCost)
+        cost[0] = 199
+        return pass({ ...input, colCost: cost })
+      }
+      return run(m)
+    }),
+  )
+  for (const budget of [undefined, 201]) {
+    inject = true
+    p.settings.budget = budget
+    const result = optimize(highs, p)
+    assert.equal(result.covered, 1)
+    assert.equal(result.total, 200)
+    assert.equal(result.orders[0].purchases[0].id, 'spare')
+    assert.equal(result.leftovers[0].qty, 1)
+  }
+  assert.equal(injected, 2)
+})
+
+test('a quoted figure can bound donor prices without hiding a cheaper bundle or double counting', () => {
+  const pilot = [part('head'), part('hair'), part('uniform'), part('legs')]
+  const target = [...pilot, part('wing'), part('tile')]
+  for (const boxed of [false, true]) {
+    const offers = [
+      set('pilot', 900, pilot, {
+        seller: 'figures',
+        channel: 'BrickLink',
+        origin: 'DK',
+        quotedAt: '2026-01-01T00:00:00Z',
+        shipping: 100,
+      }),
+      set('wings', 300, [part('wing')], { seller: 'parts', kind: 'loose' }),
+      set('tile', 100, [part('tile')], { seller: 'parts', kind: 'loose' }),
+      set('pack', 240, [part('wing'), part('tile')], { seller: 'donor' }),
+      set('dear', 600, [part('wing'), part('tile')], { seller: 'alternative' }),
+    ]
+    if (boxed) offers.push(set('kit', 1239, target, { seller: 'complete' }))
+    const p = project(target, offers)
+    const r = optimize(highs, p)
+    assert.equal(r.total, boxed ? 1239 : 1240)
+    assert.equal(r.covered, 6)
+    assert.deepEqual(r.leftovers, [])
+    assert.deepEqual(
+      r.orders.flatMap((o) => o.purchases.map((x) => x.id)).sort(),
+      boxed ? ['kit'] : ['pack', 'pilot'],
+    )
+    assert.deepEqual([-r.covered, r.total, -r.covered, 6], oracle(p))
+  }
+})
 
 test('a complete figure and loose pieces can meet the shop minimum without buying duplicates', () => {
   const figure = ['head', 'torso', 'legs', 'hair'].map((name) => part(name))

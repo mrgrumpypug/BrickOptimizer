@@ -91,6 +91,7 @@ class Matrix {
       x.some(Boolean),
     )
     let result: number[] = []
+    let coverageRow: number | undefined
     // Each pass fixes the preceding optimum exactly. One cent always matters more
     // than another tie-break, even on large inventories.
     for (const [i, colCost] of objectives.entries()) {
@@ -114,9 +115,9 @@ class Matrix {
           for (const row of this.exactDemand) exactUpper[row] = this.lower[row]
         }
       }
-      const numRows = this.lower.length
-      const pass = (upper: number[], restricted = false) =>
+      const pass = (upper: number[], restricted = false, objective = colCost) =>
         highs.withModel((model) => {
+          const numRows = this.lower.length
           model.options.set('output_flag', false)
           model.options.set('mip_rel_gap', 0)
           model.options.set('mip_abs_gap', 0)
@@ -124,7 +125,7 @@ class Matrix {
           model.passModel({
             numCols,
             numRows,
-            colCost,
+            colCost: objective,
             colLower: new Float64Array(numCols),
             colUpper: this.limits,
             rowLower: this.lower,
@@ -169,9 +170,38 @@ class Matrix {
           return exact
       }
       result = pass(this.upper)!
-      if (i + 1 < objectives.length) {
-        const optimum = colCost.reduce((total, c, j) => safe(total + c * result[j]), 0)
-        this.row(new Map(colCost.map((v, j) => [j, v])), optimum, optimum)
+      if (i + 1 === objectives.length && colCost !== this.prices) continue
+      const score = () => colCost.reduce((total, c, j) => safe(total + c * result[j]), 0)
+      let optimum = score()
+      const row = this.lower.length
+      this.row(new Map(colCost.map((v, j) => [j, v])), optimum, optimum)
+      if (colCost === this.coverage) coverageRow = row
+      // On large baskets with several thresholds, a zero-gap solver result
+      // can still miss a cent. Challenge the price with a strict integer bound
+      // and no incumbent before fixing it for subsequent ties.
+      if (colCost === this.prices && optimum > 0) {
+        // Net fees are nonnegative. Exclude unaffordable purchases from
+        // both the challenge and the later tie-breaks, never the fee flags.
+        for (const [j, price] of this.prices.entries())
+          if (this.pieces[j] && price > 0)
+            this.limits[j] = Math.min(this.limits[j], Math.floor(optimum / price))
+        this.lower[row] = -Infinity
+        while (optimum > 0) {
+          this.upper[row] = optimum - 1
+          // With a budget we can ask how many pieces still fit instead of
+          // forcing an infeasible basket. The coverage objective is negative.
+          const cap = this.upper.slice()
+          if (coverageRow !== undefined) cap[coverageRow] = Infinity
+          const cheaper = pass(cap, true, coverageRow === undefined ? colCost : this.coverage)
+          if (!cheaper) break
+          if (coverageRow !== undefined) {
+            const achieved = this.coverage.reduce((n, c, j) => safe(n + c * cheaper[j]), 0)
+            if (achieved > this.lower[coverageRow]) break
+          }
+          result = cheaper
+          optimum = score()
+        }
+        this.lower[row] = this.upper[row] = optimum
       }
     }
     return result
@@ -192,7 +222,7 @@ function floorCost(o: Offer, value: number) {
   return floor
 }
 
-/** A loose-only witness already covers all attainable exact colors. A seller
+/** A feasible basket already covers all attainable exact colors. A seller
  * who alone supplies any required color must still be paid on a tied or better
  * route. Remove only donors whose own delivered floor plus other mandatory
  * orders would exceed the witness. Keep equality for the surplus tie-break. */
@@ -207,7 +237,7 @@ function competitiveDonors(
     required.set(itemKey(row), Math.max(0, (required.get(itemKey(row)) || 0) - row.qty))
   let pool = offers.filter((o) => o.kind === 'loose' || o.price <= ceiling)
   while (true) {
-    const sole = new Map<string, { key: string; offer: Offer; price: number } | null>()
+    const sole = new Map<string, { key: string; offer: Offer; price: number; lot: number } | null>()
     for (const o of pool) {
       const key = sellerKey(o)
       for (const row of o.items) {
@@ -216,19 +246,27 @@ function competitiveDonors(
         const supplier = sole.get(id)
         // Do not attribute a bundle's entire price to several different rows.
         const unit = o.kind === 'loose' ? Math.floor(o.price / row.qty) : 0
-        if (supplier === undefined) sole.set(id, { key, offer: o, price: unit })
+        if (supplier === undefined) sole.set(id, { key, offer: o, price: unit, lot: o.price })
         else if (supplier && supplier.key !== key) sole.set(id, null)
-        else if (supplier) supplier.price = Math.min(supplier.price, unit)
+        else if (supplier) {
+          supplier.price = Math.min(supplier.price, unit)
+          supplier.lot = Math.min(supplier.lot, o.price)
+        }
       }
     }
-    const forced = new Map<string, { offer: Offer; amount: number }>()
+    const forced = new Map<string, { offer: Offer; amount: number; lot: number }>()
     for (const [id, s] of sole) {
       if (!s) continue
-      const shop = forced.get(s.key) || { offer: s.offer, amount: 0 }
+      const shop = forced.get(s.key) || { offer: s.offer, amount: 0, lot: 0 }
       shop.amount = safe(shop.amount + required.get(id)! * s.price)
+      // Even if one bundle covers several unique rows, the shop must
+      // supply at least one listing for each. Take the max, never the sum.
+      shop.lot = Math.max(shop.lot, s.lot)
       forced.set(s.key, shop)
     }
-    const costs = new Map(Array.from(forced, ([k, s]) => [k, floorCost(s.offer, s.amount)]))
+    const costs = new Map(
+      Array.from(forced, ([k, s]) => [k, floorCost(s.offer, Math.max(s.amount, s.lot))]),
+    )
     const lower = [...costs.values()].reduce((a, b) => safe(a + b), 0)
     if (lower > ceiling) throw new Error('Required orders exceed a known valid total.')
     const next = pool.filter(
@@ -285,14 +323,17 @@ export function choose(
       return { ...result, stockShortfall, maxAvailable: count(target) - count(stockShortfall) }
     }
   }
-  // A feasible loose basket which covers every attainable unit certifies an
+  // A feasible base basket which covers every attainable unit certifies an
   // upper price bound. Expensive donors cannot beat it. Keep the original
   // stock bounds unless the cheaper supply alone is proved sufficient.
+  // A quoted figure may be the only source of a print. Include these
+  // bundles in the initial loose basket, preserving their full contents.
+  const baseline = (o: Offer) => o.kind === 'loose' || (!!o.quotedAt && !o.setNumber)
   if (
     priceCeiling === undefined &&
     !exactBatches &&
     !flexible &&
-    offers.some((o) => o.kind === 'set') &&
+    offers.some((o) => !baseline(o)) &&
     offers.some((o) => o.kind === 'loose')
   ) {
     const wanted = new Map(target.map((row) => [itemKey(row), row.qty]))
@@ -303,23 +344,22 @@ export function choose(
         supplied.set(k, Math.min(wanted.get(k)!, safe((supplied.get(k) || 0) + item.qty * units)))
     }
     for (const row of owned) fill(row, 1)
-    const loose = offers.filter((o) => o.kind === 'loose')
-    for (const o of loose) fill(o.items[0], o.stock)
+    const base = offers.filter(baseline)
+    for (const o of base) for (const item of o.items) fill(item, o.stock)
     const attainable = [...supplied.values()].reduce((a, b) => a + b, 0)
     const donorAdds = offers.some(
       (o) =>
-        o.kind === 'set' &&
+        !baseline(o) &&
         o.items.some((x) => {
           const key = itemKey(x)
           return (wanted.get(key) || 0) > (supplied.get(key) || 0)
         }),
     )
     if (!donorAdds) {
-      const witness = choose(highs, target, owned, loose, false, uncolored)
+      const witness = choose(highs, target, owned, base, false, uncolored)
       if (witness.maxCovered === attainable && (budget === undefined || witness.cost <= budget)) {
-        if (witness.cost === 0) return witness
         const competitive = competitiveDonors(offers, supplied, owned, witness.cost)
-        if (competitive.length === loose.length) return witness
+        if (competitive.every(baseline)) return witness
         const mixed = choose(
           highs,
           target,
