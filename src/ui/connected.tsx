@@ -15,7 +15,15 @@ import {
 } from 'lucide-preact'
 import { normalizeSet, providers } from '../core/lookup.ts'
 import type { Delivery, Query } from '../core/lookup.ts'
-import { decimal, money, shippingDue } from '../core/project.ts'
+import {
+  activeBill,
+  count,
+  coverageGoal,
+  decimal,
+  money,
+  numberField,
+  shippingDue,
+} from '../core/project.ts'
 import type { Project } from '../core/project.ts'
 import { applyLookup, unpack } from '../core/workspace.ts'
 import type { Comparison, Summary } from '../core/plan.ts'
@@ -98,7 +106,7 @@ export function Appearance() {
   )
 }
 
-async function retrieve(query: Query, signal: AbortSignal, status: (m: string) => void) {
+export async function retrieve(query: Query, signal: AbortSignal, status: (m: string) => void) {
   const url = new URL('/api/lookup', location.origin)
   url.searchParams.set('set', query.set)
   url.searchParams.set('delivery', query.delivery)
@@ -349,6 +357,17 @@ export function Sources({ p }: { p: Project }) {
               </div>
             ),
           )}
+          {p.offers
+            .filter((o) => o.dealAt)
+            .map((o) => (
+              <div key={o.id}>
+                <strong>
+                  {o.channel} · {o.setNumber}
+                </strong>
+                <p>{o.seller} · Local price and stock. Recheck the deal before buying.</p>
+                <small>{stamp(o.dealAt!)}</small>
+              </div>
+            ))}
           {!!shops.length && (
             <p>
               Price checks reuse local data for up to one hour. Prices cover the listed sellers and
@@ -384,16 +403,26 @@ export function Budget({ c }: { c: Controls }) {
   const { project: p } = c
   const s = p.settings
   const initial = s.budget === undefined ? '' : decimal(s.budget)
+  const percent = String(s.coveragePercent ?? 100)
+  const required = count(activeBill(p))
   const [value, edit] = useState(initial)
+  const [target, setTarget] = useState(percent)
   const [error, warn] = useState('')
   useEffect(() => {
     edit(initial)
+    setTarget(percent)
     warn('')
-  }, [initial])
-  function apply(text: string) {
+  }, [initial, percent])
+  function apply(text: string, goal: string) {
     try {
       const budget = text.trim() ? money(text) : undefined
-      c.update({ ...p, settings: { ...s, budget } })
+      const desired = numberField(goal, 'coverage percentage', 1)
+      coverageGoal(required, desired)
+      c.update({
+        ...p,
+        settings: { ...s, budget, coveragePercent: desired === 100 ? undefined : desired },
+      })
+      setTarget(String(desired))
       edit(budget === undefined ? '' : decimal(budget))
       warn('')
     } catch (e) {
@@ -405,9 +434,37 @@ export function Budget({ c }: { c: Controls }) {
       class="spend"
       onSubmit={(e) => {
         e.preventDefault()
-        apply(value)
+        apply(value, target)
       }}
     >
+      <label for="coverage-percent">Target coverage (%)</label>
+      <div class="coverage-input">
+        <input
+          id="coverage-percent"
+          inputMode="numeric"
+          value={target}
+          aria-describedby="coverage-help"
+          onInput={(e) => setTarget(e.currentTarget.value)}
+        />
+        {[90, 100].map((n) => (
+          <button
+            type="button"
+            aria-pressed={target === String(n)}
+            onClick={() => apply(value, String(n))}
+          >
+            {n}%
+          </button>
+        ))}
+      </div>
+      <p class="hint" id="coverage-help">
+        {/^(?:[1-9]\d?|100)$/.test(target)
+          ? 'Aim for ' +
+            coverageGoal(required, Number(target)).toLocaleString('en-US') +
+            ' of ' +
+            required.toLocaleString('en-US') +
+            ' pieces at the lowest delivered cost.'
+          : 'Enter a whole number from 1 to 100.'}
+      </p>
       <label for="limit">Spending limit ({p.currency})</label>
       <div>
         <input
@@ -417,14 +474,14 @@ export function Budget({ c }: { c: Controls }) {
           onInput={(e) => edit(e.currentTarget.value)}
           placeholder="No limit"
         />
-        <button type="submit" disabled={value === initial}>
+        <button type="submit" disabled={value === initial && target === percent}>
           Apply
         </button>
       </div>
       <ErrorLine error={error} />
       <p class="hint">
         {s.budget === undefined
-          ? 'Maximize coverage, then minimize cost.'
+          ? 'If the target is out of reach, cover as many pieces as possible.'
           : 'Includes shipping. ' +
             (s.budget &&
             p.lookup &&
@@ -436,7 +493,7 @@ export function Budget({ c }: { c: Controls }) {
               ? 'Set to the whole-set price. '
               : ' ')}
         {s.budget !== undefined && (
-          <button type="button" class="link" onClick={() => apply('')}>
+          <button type="button" class="link" onClick={() => apply('', percent)}>
             Remove limit
           </button>
         )}

@@ -11,6 +11,12 @@ Enter a set number and compare the delivered cost of a **complete set, donor set
 3. Switch between **Include original**, **Donors + loose** and **Loose only**. If the original is in stock, its delivered price sets the initial spending limit. Edit or remove that limit in **Plan settings**. A partial plan excludes every missing piece from its price.
 4. Open **Sources** to check the inventory version, stock dates and delivery assumptions. Choose **Save project** to keep an editable snapshot. **Appearance** follows the system by default, falls back to dark and lets you select Dark or Light.
 
+### Test a budget or a discount
+
+For **40899**, choose **Donors + loose**. Under **Plan settings**, enter **498.99** as the spending limit and choose **90%**. The target rounds up to 249 of 276 pieces for that inventory. Remove the limit to see the lowest loaded cost for the count, then inspect **Missing**. A missing joint can prevent assembly even when the percentage is high.
+
+Use **Check a donor deal** to try an Alza or Allegro listing. Enter the donor set number to see its exact overlap after your inventory. Supply the box price, condition, available quantity and delivery fee from the listing. The planner checks the box alongside the loose stock and other boxes. New searches do not fetch Alza or Allegro prices automatically.
+
 ### Compare EU prices without API keys
 
 - **Pick a Brick alone** shows exact available elements and the cost of each required order before personal inventory or a spending limit. Compare coverage alongside the price. Use **Model only** to leave out catalog figures and sticker sheets while keeping printed pieces.
@@ -41,7 +47,7 @@ Expand a purchase to see which pieces it contributes. The allocation report trac
 4. **Plan settings** controls the sources, channels and permission to change hidden colors. Choose **BOM only** for a collection check without prices.
 5. **Export plan** produces shopping lists, build and shortfall BOMs, allocations, leftover counts, a printable sheet or a JSON result. **Save project** preserves editable inputs.
 
-The solver maximizes coverage within the selected limit, preserves visible colors and then minimizes delivered cost. It charges delivery and applicable service fees once per order, including each separate Pick a Brick batch. Its result covers only the loaded offers and modeled terms. Check the stock, set edition, condition, fees and packed weight with each seller.
+The default 100% goal maximizes coverage within the selected limit, then minimizes delivered cost. At a lower goal, cost takes priority once enough pieces are covered. At equal cost the solver still prefers more useful pieces. Visible colors stay exact. The planner charges delivery and applicable service fees once per order, including each separate Pick a Brick batch. Its result covers only the loaded offers and modeled terms. Check stock, set edition, condition, fees and packed weight with each seller.
 
 ## Inspect a model
 

@@ -154,6 +154,10 @@ Use Node 24 after installing the locked dependencies. Output goes to stdout. Imp
 
 ```sh
 node src/cli.ts --set 40768 --delivery home --format project > ship.brick.json
+node src/cli.ts --set 40899 --delivery home --rebuild --format project > robot.brick.json
+node src/cli.ts robot.brick.json --coverage 90 --budget 498.99 --format missing
+node src/cli.ts robot.brick.json --coverage 90 --budget unlimited --kockar pickup --format orders
+node src/cli.ts robot.brick.json --coverage 100 --budget unlimited --format json
 node src/cli.ts ship.brick.json --model-only --format orders
 node src/cli.ts ship.brick.json --model-only --format pick --batch 1 > order.csv
 node src/cli.ts ship.brick.json --rebuild --format bricklink --scope missing > missing.xml
@@ -180,5 +184,9 @@ node src/cli.ts --help
 The `bricklink`, `brickowl` and `wishlist` exports take `--scope target` (default), `missing` or `unavailable`. Check stderr for omitted quantities. Compare with the full bill. For `brickowl` and `pick`, supply a one-based `--batch` when more than one file is needed. A Pick a Brick order CSV includes only items actually selected in that batch. `--model-only` changes the demand and excludes the original set.
 
 Use `--set` instead of a filename for Czech pricing with Rebrickable IDs. `--rebuild` excludes the entire original kit. `--no-sets` restricts purchases to loose parts. Omit `--budget` on a fresh lookup to use the whole-set price when available. `--budget unlimited` removes the limit. The `snapshot` format requires a prior `npm run build` and writes an offline HTML copy with the project embedded. Keep this file and saved projects private. Use UTF-8 output redirection.
+
+`--coverage` accepts a whole percentage from 1 to 100. The target rounds up on the active bill. At 90% of 276, the planner seeks 249 pieces. It maximizes progress up to that count within the budget, then minimizes delivered cost. If the goal is out of reach, the result reports the best attainable coverage. At 100% the usual full-coverage rule applies. A smaller goal is saved as `settings.coveragePercent`. Shopping plans report the percentage, piece count and success in `goal` for these smaller goals. `--inventory-only` always checks the entire active bill.
+
+`--kockar home`, `--kockar pickup` and `--kockar bohumin` change the shipping method for a recognized KockarCZBricks lookup. Other sellers retain their original terms. A pickup search excludes some home sources, so start with `--delivery home` to combine local collection with home delivery elsewhere. The Bohumín option requires an arrangement with the seller and excludes travel.
 
 `--offers` replaces a saved offer list. `--set-prices` adds matched donors. `--inventory-only` skips purchases. Use `--format project` for input JSON and `--format json` for the computed plan and comparisons.

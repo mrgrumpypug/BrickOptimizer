@@ -60,6 +60,29 @@ async function width(page: Page) {
   ).toBeLessThanOrEqual(1)
 }
 
+test('percentage target rounds up, respects the spend limit and restores full coverage', async ({
+  page,
+}) => {
+  const field = page.getByLabel('Target coverage')
+  await expect(field).toHaveValue('100')
+  await button(page, '90%').click()
+  await expect(page.getByText('90% target met')).toBeVisible()
+  await expect(page.getByText(/Aim for 257 of 285/)).toBeVisible()
+  await expect(page.getByText(/Missing pieces may prevent assembly/)).toBeVisible()
+  await page.getByLabel('Spending limit').fill('0')
+  await button(page, 'Apply').click()
+  await expect(page.getByText('90% target missed')).toBeVisible()
+  await expect(page.getByText('No purchase fits the limit')).toBeVisible()
+  await expect(total(page)).toHaveText('€0.00')
+  await field.fill('105')
+  await button(page, 'Apply').click()
+  await expect(page.getByText(/Coverage percentage must be between/)).toBeVisible()
+  await button(page, 'Remove limit').click()
+  await button(page, '100%').click()
+  await expect(page.getByText('All 285 pieces covered')).toBeVisible()
+  await expect(total(page)).toHaveText('€50.32')
+})
+
 test('standalone example, channel controls, fees and hidden variants', async ({ page }) => {
   await expect(page.getByText('Save €82.35')).toBeVisible()
   await expect(page.getByText('All 285 pieces covered')).toBeVisible()

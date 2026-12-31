@@ -38,6 +38,7 @@ import { ImportDialog } from './inputs.tsx'
 import { RowEditor } from './data.tsx'
 import { InspectModel } from './inspection.tsx'
 import { DonorDialog } from './donors.tsx'
+import { DealDialog } from './deals.tsx'
 import { BulkDialog } from './bulk.tsx'
 
 function ExportDialog({ c, plan }: { c: Controls; plan: Plan }) {
@@ -348,6 +349,8 @@ export function Dialogs({ c, editor, plan }: { c: Controls; editor: Editor; plan
       return <Rename c={c} />
     case 'inspect':
       return <InspectModel c={c} />
+    case 'deal':
+      return <DealDialog c={c} />
     case 'donors':
       return <DonorDialog c={c} />
     case 'bulk':

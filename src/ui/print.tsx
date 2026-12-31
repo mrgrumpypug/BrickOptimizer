@@ -2,10 +2,13 @@ import { render } from 'preact'
 import { useEffect } from 'preact/hooks'
 import type { Plan } from '../core/plan.ts'
 import type { Project } from '../core/project.ts'
+import { providers } from '../core/lookup.ts'
+import { partsMethod } from '../core/workspace.ts'
 import { catalogsText, formattedPrice, setLabel } from './shared.tsx'
 
 function Sheet({ project, plan, isDemo }: { project: Project; plan: Plan; isDemo: boolean }) {
   const offers = new Map(project.offers.map((o) => [o.id, o]))
+  const collection = partsMethod(project)
   return (
     <section class="print-detail">
       <h2>
@@ -22,6 +25,13 @@ function Sheet({ project, plan, isDemo }: { project: Project; plan: Plan; isDemo
           {plan.missing ? 'Priced portion only' : 'Delivered total'} ·{' '}
           {formattedPrice(plan.total, project)} including {formattedPrice(plan.shipping, project)}{' '}
           shipping and fees{isDemo ? ' · Illustrative prices' : ''}
+        </p>
+      )}
+      {plan.goal && (
+        <p>
+          Target {plan.goal.percent}% · {plan.goal.pieces} pieces ·{' '}
+          {plan.goal.reached ? 'Met' : 'Missed'}.{' '}
+          {plan.missing > 0 && 'Missing pieces may prevent assembly.'}
         </p>
       )}
       {plan.mode === 'shopping' && project.settings.budget !== undefined && (
@@ -49,6 +59,15 @@ function Sheet({ project, plan, isDemo }: { project: Project; plan: Plan; isDemo
             {o.batch ? ' order ' + o.batch : ''} · {o.channel} · Shipping &amp; fees{' '}
             {formattedPrice(o.shipping, project)}
           </h3>
+          {o.channel === providers.kockar.name && collection && (
+            <p>
+              {collection === 'bohumin'
+                ? 'Collect in Bohumín by arrangement. Travel costs are extra.'
+                : collection === 'pickup'
+                  ? 'Collect at a Balíkovna parcel point.'
+                  : 'Balíkovna home delivery.'}
+            </p>
+          )}
           <table>
             <thead>
               <tr>

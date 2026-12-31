@@ -10,7 +10,8 @@ import init from 'highs'
 import { normalizeSet, storeLink } from '../src/core/lookup.ts'
 import { defaults, count, validateProject, editBill } from '../src/core/project.ts'
 import type { Project, Offer } from '../src/core/project.ts'
-import { applyLookup, pack, unpack } from '../src/core/workspace.ts'
+import { applyLookup, pack, unpack, partsMethod, withPartsMethod } from '../src/core/workspace.ts'
+import { addDeal, donorOverlap } from '../src/core/deals.ts'
 import { compare, optimize } from '../src/core/plan.ts'
 import { remainingBill, looseCSV } from '../src/formats/report.ts'
 import { offersCSV, parseOffers } from '../src/formats/tables.ts'
@@ -399,6 +400,67 @@ test('end-to-end synthetic lookup builds a versioned BOM, preserves data on rest
     ],
   })
   const before = structuredClone(q)
+  assert.equal(partsMethod(q), 'home')
+  const parcel = withPartsMethod(q, 'pickup')
+  const collection = withPartsMethod(q, 'bohumin')
+  assert.equal(partsMethod(parcel), 'pickup')
+  assert.equal(partsMethod(collection), 'bohumin')
+  assert.equal(partsMethod(unpack(pack(collection))), 'bohumin')
+  assert.equal(partsMethod(applyLookup(collection, q)), 'bohumin')
+  assert.equal(
+    partsMethod(applyLookup(collection, { ...q, lookup: { ...q.lookup!, delivery: 'pickup' } })),
+    'home',
+  )
+  assert.throws(() => withPartsMethod(q, 'free'), /choose home/i)
+  assert.throws(() => withPartsMethod(p, 'pickup'), /no matching/i)
+  for (const [i, o] of q.offers.entries()) {
+    if (o.seller === 'KockarCZBricks') {
+      assert.equal(o.shipping, 11000)
+      assert.equal(parcel.offers[i].shipping, 7800)
+      assert.equal(collection.offers[i].shipping, 100)
+    } else assert.deepEqual(o, collection.offers[i])
+  }
+  const donor = {
+    name: 'Station',
+    setNumber: '999',
+    inventoryVersion: 1,
+    items: [
+      { part: 'a', color: '1', qty: 7 },
+      { part: 'b', color: '1', qty: 3 },
+    ],
+  }
+  const withOwned = { ...q, owned: [{ part: 'a', color: '1', qty: 1 }] }
+  assert.deepEqual(donorOverlap(withOwned, donor.items), {
+    size: 10,
+    exact: 2,
+    additional: 1,
+    useful: [{ part: 'a', color: '1', qty: 1 }],
+  })
+  const deal = {
+    channel: 'Allegro' as const,
+    seller: 'Fixture shop',
+    condition: 'new' as const,
+    shipping: 50,
+    stock: 1,
+    price: 200,
+  }
+  const at = '2026-03-01T10:00:00Z'
+  const revised = addDeal(q, donor, deal, at)
+  assert.equal(revised.offers.length, q.offers.length + 1)
+  assert.equal(applyLookup(revised, q).offers.filter((o) => o.dealAt).length, 1)
+  assert.equal(applyLookup(revised, q).offers.at(-1)?.setNumber, '999-1')
+  assert.equal(applyLookup(revised, p).offers.length, 0)
+  assert.throws(
+    () => addDeal(revised, donor, { ...deal, seller: 'fixture shop' }, at),
+    /already has/,
+  )
+  assert.throws(
+    () => addDeal(revised, { ...donor, setNumber: '987' }, { ...deal, shipping: 100 }, at),
+    /shipping fee/,
+  )
+  assert.throws(() => addDeal(q, { ...donor, setNumber: '100' }, deal, at), /target itself/)
+  assert.throws(() => addDeal(q, donor, deal, 'yesterday'), /retail donor/)
+  before.settings.coveragePercent = 90
   before.settings.newOnly = true
   before.settings.useOwned = false
   before.settings.useSets = false
@@ -410,6 +472,7 @@ test('end-to-end synthetic lookup builds a versioned BOM, preserves data on rest
   fresh.settings.budget = 46000
   fresh.offers.find((o) => o.setNumber === q.lookup?.setNumber)!.price = 46000
   const refreshed = applyLookup(before, fresh)
+  assert.equal(refreshed.settings.coveragePercent, 90)
   assert.equal(refreshed.settings.budget, 46000)
   assert.equal(refreshed.settings.newOnly, true)
   assert.deepEqual(refreshed.settings.disabledChannels, ['Legenio'])
@@ -429,6 +492,7 @@ test('end-to-end synthetic lookup builds a versioned BOM, preserves data on rest
     target: [item],
   })
   assert.equal(another.settings.budget, 46000)
+  assert.equal(another.settings.coveragePercent, undefined)
   assert.equal(another.settings.useSets, true)
   assert.equal(another.settings.allowHiddenColors, false)
   assert.equal(another.target[0].hidden, undefined)

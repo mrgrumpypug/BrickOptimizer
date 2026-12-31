@@ -50,7 +50,33 @@ export const providers = {
   },
 } as const
 // Configured CZK hundredths. The checker returns item prices, not shipping weights.
-export const looseTerms = { minimum: 29900, home: 11000, pickup: 7800, maxGrams: 13499 } as const
+export const looseTerms = {
+  minimum: 29900,
+  home: 11000,
+  pickup: 7800,
+  bohumin: 100,
+  maxGrams: 13499,
+} as const
+export const partsDelivery = ['home', 'pickup', 'bohumin'] as const
+export type PartsDelivery = (typeof partsDelivery)[number]
+
+export function partsDeliveryNote(method: PartsDelivery, lots: number) {
+  const charge = looseTerms[method] / 100 + ' Kč'
+  return (
+    lots +
+    ' lots. Configured minimum ' +
+    looseTerms.minimum / 100 +
+    ' Kč. ' +
+    (method === 'bohumin'
+      ? 'Collect in Bohumín by arrangement for ' + charge + '. Travel excluded.'
+      : 'Balíkovna ' +
+        (method === 'pickup' ? 'pickup ' : 'home ') +
+        charge +
+        ' for one parcel up to ' +
+        looseTerms.maxGrams / 1000 +
+        ' kg. Confirm rates and packed weight.')
+  )
+}
 export type Provider = keyof typeof providers
 export const storeIds = Object.keys(providers) as Provider[]
 export interface Source {

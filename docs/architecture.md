@@ -38,21 +38,30 @@ protected = sum(fixed)
 coverage = min(sum(A), protected + sum(h))
 ```
 
-Without a spending limit the model requires at least `fixed[c]` of each exact color and, when there are flexible slots, at least `coverage` units of this part in total. These bounds are simultaneously attainable by taking every available offer. After the protected demand is assigned, any surplus color of the same part can fill a flexible slot. For Rebrickable, the special uncolored ID 9999 remains isolated from every flexible group.
+At the default 100% target without a spending limit the model requires at least `fixed[c]` of each exact color and, when there are flexible slots, at least `coverage` units of this part in total. These bounds are simultaneously attainable by taking every available offer. After the protected demand is assigned, any surplus color of the same part can fill a flexible slot. For Rebrickable, the special uncolored ID 9999 remains isolated from every flexible group.
 
-A spending limit can make all-stock coverage unaffordable. The bounded model instead uses integer covered counts restricted by exact stock and protected demand. For each flexible group its covered total cannot exceed demand, actual group supply or protected matches plus flexible slots. The first solve maximizes total covered pieces. This optimum becomes an equality for subsequent solves. The planner also keeps the all-stock bound as `maxAvailable`. The difference between this count and actual coverage comes from the spending limit. With exact colors, `stockShortfall` gives each shortage even at unlimited spend. Flexible assignments can shift shortages between colors, so those plans show only the aggregate.
+A spending limit can make all-stock coverage unaffordable. The bounded model instead uses integer covered counts restricted by exact stock and protected demand. For each flexible group its covered total cannot exceed demand, actual group supply or protected matches plus flexible slots. At 100% the first solve maximizes total covered pieces. This optimum becomes an equality for subsequent solves. The planner also keeps the all-stock bound as `maxAvailable`. Either a spending limit or a lower target can leave purchasable pieces out of the selected plan. With exact colors, `stockShortfall` gives each shortage even at unlimited spend. Flexible assignments can shift shortages between colors, so those plans show only the aggregate.
+
+### Partial targets
+
+For a target percentage below 100 the solver rounds up to the nearest whole piece on the active bill. With a spending limit, the first objective maximizes progress up to that count. With no limit, the lesser of the requested count and available stock can be required directly. Each route keeps the same target. A leading price comparison alone can be misleading if the routes have different coverage. The separate Pick a Brick reference always uses the entire active bill without a coverage setting.
+
+For exact colors [the partial planner](../src/core/partial.ts) can prove lower bounds on price by enumerating the fee levels for up to six sellers. It divides each box price by the maximum number of useful pieces in the box, rounds down, and permits those units to be taken individually. It respects demand caps and relaxes the distribution of spending across sellers. A real cart can only cost as much or more. A single-store basket with no surplus can be accepted directly when these bounds exclude a cheaper basket and greater coverage for the same cost. Larger groups use the full integer model.
+
+When a unique pair of loose shops can reach the lower bound only at fixed subtotals, positive integer weights on those subtotals give upper bounds on cheap piece counts. A smaller integer model tries to match that upper count with zero surplus at both exact subtotals. The shortcut succeeds only if every objective is certified. Otherwise the general solver runs. The stock diagnostic always uses the full eligible supply, even if an offer is too expensive to compete.
 
 ### Price and ties
 
 The model minimizes the following quantities in order, fixing each optimum before the next solve.
 
 1. Delivered cost, including each activated fee exactly once per qualifying order.
-2. The negative of the number of additional exact color matches in flexible slots.
-3. Total purchased pieces, counting unused pieces in donor sets.
+2. For a partial target, the negative of actual coverage. A bundle may include extra useful pieces at the same price.
+3. The negative of exact color matches. When some groups are flexible, partial plans count exact matches in strict groups too.
+4. Total purchased pieces, counting unused pieces in donor sets.
 
 The color tie-break uses integer match variables bounded by original demand and actual same-color supply. In the unbounded formulation the fixed protected and owned baseline can be omitted from this objective. For exact colors the last pass can test a basket with no surplus at the proven price. This also works for a complete figure or another bundle alongside loose pieces. The solver skips that test when the current bundles alone exceed the minimum number of pieces needed. It checks the full purchased count, including unused bundle contents, before accepting a result at that minimum. Otherwise the unrestricted tie-break still runs. No tie can give up one cent. Equal baskets may still have the same objective vector. No resale value is assigned to leftovers.
 
-HiGHS runs with zero relative and absolute MIP gaps. A zero gap can still conceal a one-unit price error in a large model with several discount thresholds. Before fixing a positive delivered price, the solver checks a second model with a ceiling one minor currency unit below it. For a budgeted plan it maximizes coverage under that tighter ceiling. Otherwise it requires the original quantities. Any cheaper basket with the same coverage becomes the next candidate. The check repeats until the cost is zero, the lower ceiling loses coverage or the solver proves that ceiling infeasible.
+HiGHS runs with zero relative and absolute MIP gaps. A zero gap can still conceal a one-unit price error in a large model with several discount thresholds. Before fixing a delivered price above the proven lower bound, the solver checks a second model with a ceiling one minor currency unit below it. It keeps required progress intact. Where coverage has already been maximized, it can instead check if the new ceiling still allows that coverage. The check repeats until the bound is met, the lower ceiling loses required coverage or the solver proves that ceiling infeasible.
 
 Each accepted pass must report an optimum and pass independent checks of rounded integer bounds and constraint rows. Numerical failure, cancellation or a failed balance check yields no recommendation. This is solver-based optimality over the supplied offers, with the numerical limitations of a floating-point integer solver. It makes no claim about prices outside the project.
 
@@ -64,7 +73,7 @@ For exact colors, a feasible basket of loose parts and quoted figures can establ
 
 The planner can separately solve the same market without the original set, without sets and without color flexibility. A standalone Pick a Brick run uses the requested scope without stock already owned, channel exclusions, color swaps or a spend cap. The [seller importer](../src/formats/sourcing.ts) replaces a marketplace shop as a unit and rejects repeated stock identities across channels. Only an unambiguous element or an exact part and color mapping can identify a listing. Aggregate [estimates](../src/formats/estimates.ts) never enter the supply or objective. A worker can reuse solved routes when only the route selection changes. The cache key includes the normalized target, stock, prices, collection and all other settings. Savings are shown only for complete, comparable plans. A partial plan explicitly excludes unresolved quantities from its price. BOM-only mode excludes purchases.
 
-[Tests](../tests/solver.test.ts) compare the result against complete enumeration of baskets in 250 seeded markets, each with a second run for order minimums, tiered shipping and spending limits. An independent bipartite matching implementation assigns individual pieces and checks coverage, cost, exact matches and purchased quantity. Other tests cover repeated set purchases, seller fees, price ties, partial coverage and disabled sources.
+[Tests](../tests/solver.test.ts) compare the result against complete enumeration of baskets in 250 seeded markets, including runs for order minimums, service fees, tiered shipping, spending limits and partial goals. An independent bipartite matching implementation assigns individual pieces and checks coverage, cost, exact matches and purchased quantity. Other tests cover repeated set purchases, seller fees, price ties, partial coverage and disabled sources.
 
 ## Model interchange and visibility
 

@@ -1,5 +1,49 @@
-import type { Project } from './project.ts'
+import type { Offer, Project } from './project.ts'
+import { looseTerms, partsDelivery, partsDeliveryNote, providers } from './lookup.ts'
 import { itemKey, sameContents, shippingDue, validateProject } from './project.ts'
+
+function localParts(o: Offer) {
+  return o.channel === providers.kockar.name && o.seller === providers.kockar.name
+}
+
+/** Shipping can be changed independently of the other sellers. Only use rates
+ * for a recognized Czech stock check, never an arbitrary imported seller. */
+export function partsMethod(p: Project) {
+  if (p.currency !== 'CZK' || !p.lookup?.sources.some((s) => s.provider === 'kockar')) return
+  const rows = p.offers.filter(localParts)
+  if (
+    !rows.length ||
+    rows.some(
+      (o) =>
+        o.kind !== 'loose' ||
+        !/^K-\d+$/.test(o.id) ||
+        o.minimum !== looseTerms.minimum ||
+        o.threshold ||
+        o.service ||
+        o.native ||
+        o.maxLines,
+    )
+  )
+    return
+  return partsDelivery.find((method) => rows.every((o) => o.shipping === looseTerms[method]))
+}
+
+export function withPartsMethod(p: Project, selected: string) {
+  const method = partsDelivery.find((key) => key === selected)
+  if (!method) throw new Error('Choose home, pickup or bohumin for Czech loose parts.')
+  if (!p.lookup || !partsMethod(p))
+    throw new Error('No matching KockarCZBricks stock and delivery terms.')
+  let lots = 0
+  const offers = p.offers.map((o) => {
+    if (!localParts(o)) return o
+    lots++
+    return { ...o, shipping: looseTerms[method] }
+  })
+  const sources = p.lookup.sources.map((s) =>
+    s.provider === 'kockar' ? { ...s, detail: partsDeliveryNote(method, lots) } : s,
+  )
+  return { ...p, offers, lookup: { ...p.lookup, sources } }
+}
 
 /** Intern repeated (part,color) pairs for browser storage and loopback transport.
  * Portable project files always keep their explicit rows for external tools. */
@@ -62,10 +106,21 @@ export function applyLookup(previous: Project, fresh: Project): Project {
   if (!previous.lookup) return next
   settings.disabledChannels = [...prior.disabledChannels]
   if (previous.lookup.setNumber !== fresh.lookup.setNumber) return next
+  if (prior.coveragePercent !== undefined) settings.coveragePercent = prior.coveragePercent
   if (prior.buildOnly && sameContents(previous.target, fresh.target)) settings.buildOnly = true
   settings.useSets = prior.useSets
   settings.useLoose = prior.useLoose
   if (prior.includeOriginal !== undefined) settings.includeOriginal = prior.includeOriginal
+  if (
+    previous.lookup.delivery === fresh.lookup.delivery &&
+    previous.lookup.inventoryVersion === fresh.lookup.inventoryVersion &&
+    previous.currency === fresh.currency &&
+    previous.catalog === fresh.catalog &&
+    sameContents(previous.target, fresh.target)
+  ) {
+    const deals = previous.offers.filter((o) => o.dealAt)
+    if (deals.length) next.offers = [...fresh.offers, ...deals]
+  }
   if (
     previous.lookup.delivery === 'home' &&
     fresh.lookup.delivery === 'home' &&
@@ -76,7 +131,7 @@ export function applyLookup(previous: Project, fresh: Project): Project {
       next.lookup = { ...fresh.lookup, estimates: previous.lookup.estimates }
     const local = previous.offers.filter((o) => o.quotedAt)
     if (local.length) {
-      next.offers = [...fresh.offers, ...local]
+      next.offers = [...next.offers, ...local]
       for (const row of local) {
         if (
           row.stock &&
@@ -105,5 +160,8 @@ export function applyLookup(previous: Project, fresh: Project): Project {
     if (prices.length ? prior.budget !== Math.min(...prices) : prior.budget !== undefined)
       settings.budget = prior.budget
   }
+  const method = partsMethod(previous)
+  if (method && previous.lookup.delivery === fresh.lookup.delivery && partsMethod(next))
+    return withPartsMethod(next, method)
   return next
 }

@@ -29,6 +29,7 @@ export type Editor =
         | 'rename'
         | 'bulk'
         | 'donors'
+        | 'deal'
         | 'inspect'
     }
   | { kind: 'set' | 'loose'; offer?: Offer }

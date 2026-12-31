@@ -4,7 +4,7 @@ import { basename, extname } from 'node:path'
 import { parseArgs } from 'node:util'
 import init from 'highs'
 import { normalizeSet } from './core/lookup.ts'
-import { pack } from './core/workspace.ts'
+import { pack, withPartsMethod } from './core/workspace.ts'
 import { reader } from './live/remote.ts'
 import { search } from './live/search.ts'
 import {
@@ -40,6 +40,7 @@ const help = [
   'Input       Project JSON or target CSV, TSV, Wanted List XML, LDR, MPD or readable IO',
   '--set       Public catalog number. Uses Czech pricing and delivery unless --inventory-only.',
   '--delivery  home (default) or pickup, only with --set',
+  '--kockar    Override just this parts shop with home, pickup or bohumin (arranged collection)',
   '--version   Inventory version with --set (default newest)',
   '--rebuild   Exclude the complete original set from a catalog lookup',
   '--model-only  Omit figure assemblies and sticker sheets and exclude the original',
@@ -47,6 +48,7 @@ const help = [
   '--estimate  Local CZK basket comparison JSON, repeat per estimate',
   '--new-only  Exclude used and unspecified condition',
   '--budget    Maximum delivered spend in decimal currency, or unlimited',
+  '--coverage  Target percentage of pieces, 1–100. Round up, then minimize delivered cost.',
   '--catalog   custom, ldraw, bricklink or rebrickable for generic CSV input',
   '--currency  Two-decimal currency for a new project (default EUR)',
   '--owned     A matching parts list to use as the collection',
@@ -76,6 +78,8 @@ async function run() {
       delivery: { type: 'string' },
       version: { type: 'string' },
       budget: { type: 'string' },
+      coverage: { type: 'string' },
+      kockar: { type: 'string' },
       rebuild: { type: 'boolean' },
       'new-only': { type: 'boolean' },
       'model-only': { type: 'boolean' },
@@ -221,6 +225,7 @@ async function run() {
     project = addQuote(project, JSON.parse(decode(await readFile(path))))
   for (const path of v.estimate || [])
     project = setEstimate(project, JSON.parse(decode(await readFile(path))))
+  if (v.kockar !== undefined) project = withPartsMethod(project, v.kockar)
   const s = project.settings
   if (v['model-only']) {
     if (!project.lookup) throw new Error('Use --model-only with --set or a saved lookup.')
@@ -234,6 +239,8 @@ async function run() {
   if (v['new-only']) s.newOnly = true
   if (v.budget === 'unlimited') delete s.budget
   else if (v.budget !== undefined) s.budget = money(v.budget)
+  if (v.coverage !== undefined)
+    s.coveragePercent = numberField(v.coverage, 'coverage percentage', 1)
   if (v.flex || v.strict) s.allowHiddenColors = !!v.flex
   if (v['inventory-only']) s.inventoryOnly = true
   if (v['no-sets']) s.useSets = false

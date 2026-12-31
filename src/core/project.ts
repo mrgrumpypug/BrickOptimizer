@@ -65,6 +65,8 @@ export interface Offer {
   elementId?: string
   origin?: string
   quotedAt?: string
+  /** Locally entered price for a complete retail donor. */
+  dealAt?: string
   condition?: 'new' | 'used'
   url?: string
   stock: number
@@ -79,6 +81,8 @@ export interface Settings {
   buildOnly?: boolean
   includeOriginal?: boolean
   budget?: number
+  /** Minimize delivered cost once this percentage of the active bill is covered. */
+  coveragePercent?: number
   allowHiddenColors: boolean
   inventoryOnly: boolean
   disabledChannels: string[]
@@ -115,6 +119,13 @@ export const sellerKey = ({ channel, seller }: Pick<Offer, 'channel' | 'seller'>
   JSON.stringify([channel, seller])
 export const count = (rows: readonly Item[]) =>
   rows.reduce((total, row) => safe(total + row.qty), 0)
+
+/** Round the percentage up without overflowing even for a large safe integer bill. */
+export function coverageGoal(required: number, percent = 100) {
+  integer(percent, 'Coverage percentage', 1)
+  if (percent > 100) throw new Error('Coverage percentage must be between 1 and 100.')
+  return safe(Math.floor(required / 100) * percent + Math.ceil(((required % 100) * percent) / 100))
+}
 
 export function safe(n: number) {
   if (!Number.isSafeInteger(n)) throw new Error('Value exceeds the exact integer range.')
@@ -290,6 +301,17 @@ export function validateOffers(input: unknown, catalog: Catalog): Offer[] {
     if (v.origin !== undefined) {
       offer.origin = nameField(v.origin, 'seller country')
       if (!/^[A-Z]{2}$/.test(offer.origin)) throw new Error('Invalid seller country.')
+    }
+    if (v.dealAt !== undefined) {
+      offer.dealAt = nameField(v.dealAt, 'deal timestamp')
+      if (
+        !Number.isFinite(Date.parse(offer.dealAt)) ||
+        offer.kind !== 'set' ||
+        !['Alza', 'Allegro'].includes(offer.channel) ||
+        v.quotedAt !== undefined ||
+        !v.setNumber
+      )
+        throw new Error('Invalid retail donor deal.')
     }
     if (v.quotedAt !== undefined) {
       offer.quotedAt = nameField(v.quotedAt, 'quote timestamp')
@@ -567,11 +589,15 @@ export function validateProject(raw: unknown): Project {
     model = modelText(doc)
   }
   const s = record(p.settings, 'planner settings')
+  const percent =
+    s.coveragePercent === undefined ? 100 : integer(s.coveragePercent, 'Coverage percentage', 1)
+  if (percent > 100) throw new Error('Coverage percentage must be between 1 and 100.')
   const settings: Settings = {
     useOwned: flag(s.useOwned, 'collection'),
     useSets: flag(s.useSets, 'sets'),
     useLoose: flag(s.useLoose, 'loose parts'),
     ...(s.budget !== undefined ? { budget: integer(s.budget, 'Spending limit') } : {}),
+    ...(percent < 100 ? { coveragePercent: percent } : {}),
     ...(s.buildOnly !== undefined ? { buildOnly: flag(s.buildOnly, 'model only') } : {}),
     ...(s.newOnly !== undefined ? { newOnly: flag(s.newOnly, 'new condition') } : {}),
     ...(s.includeOriginal !== undefined

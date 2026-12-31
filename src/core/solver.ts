@@ -1,4 +1,5 @@
 import type { Highs } from 'highs'
+import { partialBounds, type Pair } from './partial.ts'
 import { count, itemKey, safe, sellerKey, shippingDue, orderTerms } from './project.ts'
 import type { Item, Need, Offer } from './project.ts'
 
@@ -84,12 +85,36 @@ class Matrix {
     this.upper.push(upper)
   }
 
-  solve(highs: Highs, floor: number): number[] {
+  solve(
+    highs: Highs,
+    floor: number,
+    options: { goal?: number; capped?: boolean; priceFloor?: number; optional?: boolean } = {},
+  ): number[] {
+    const { goal, capped = false, priceFloor = 0, optional = false } = options
+    // The negative coverage coefficients count distinct units of demand.
+    // Without a cap the stock bound is attainable. With a cap, first maximize
+    // progress up to the requested count. Once attained, prioritize spend and
+    // only then maximize actual coverage (a donor can contribute extra units).
+    let progress: number[] = []
+    if (goal !== undefined && goal > 0) {
+      const terms = new Map(this.coverage.map((c, i) => [i, c]))
+      if (capped) {
+        const col = this.variable(goal)
+        terms.set(col, 1)
+        progress = Array<number>(col + 1).fill(0)
+        progress[col] = -1
+      }
+      this.row(terms, -Infinity, capped ? 0 : -goal)
+    }
     const numCols = this.limits.length
     if (!numCols) return []
-    const objectives = [this.coverage, this.prices, this.exact, this.pieces].filter((x) =>
-      x.some(Boolean),
-    )
+    const objectives = [
+      ...(goal === undefined
+        ? [this.coverage, this.prices]
+        : [progress, this.prices, this.coverage]),
+      this.exact,
+      this.pieces,
+    ].filter((x) => x.some(Boolean))
     let result: number[] = []
     let coverageRow: number | undefined
     // Each pass fixes the preceding optimum exactly. One cent always matters more
@@ -169,7 +194,9 @@ class Matrix {
         if (exact && this.pieces.reduce((n, c, j) => safe(n + c * exact[j]), 0) === minimumUnits)
           return exact
       }
-      result = pass(this.upper)!
+      const candidate = pass(this.upper, optional)
+      if (!candidate) return []
+      result = candidate
       if (i + 1 === objectives.length && colCost !== this.prices) continue
       const score = () => colCost.reduce((total, c, j) => safe(total + c * result[j]), 0)
       let optimum = score()
@@ -179,14 +206,14 @@ class Matrix {
       // On large baskets with several thresholds, a zero-gap solver result
       // can still miss a cent. Challenge the price with a strict integer bound
       // and no incumbent before fixing it for subsequent ties.
-      if (colCost === this.prices && optimum > 0) {
+      if (colCost === this.prices && optimum > priceFloor) {
         // Net fees are nonnegative. Exclude unaffordable purchases from
         // both the challenge and the later tie-breaks, never the fee flags.
         for (const [j, price] of this.prices.entries())
           if (this.pieces[j] && price > 0)
             this.limits[j] = Math.min(this.limits[j], Math.floor(optimum / price))
         this.lower[row] = -Infinity
-        while (optimum > 0) {
+        while (optimum > priceFloor) {
           this.upper[row] = optimum - 1
           // With a budget we can ask how many pieces still fit instead of
           // forcing an infeasible basket. The coverage objective is negative.
@@ -206,6 +233,39 @@ class Matrix {
     }
     return result
   }
+}
+
+// Try a no-surplus basket at both exact subtotals. Matching the certified
+// upper bound proves all four objectives. An infeasible attempt simply
+// leaves the general integer model to select the best route.
+function tryPair(highs: Highs, pair: Pair) {
+  const model = new Matrix()
+  const bySku = new Map<string, Terms>()
+  const rows: Offer[] = []
+  for (const { rows: listings, spend } of pair.shops) {
+    const bill: Terms = new Map()
+    for (const { offer } of listings) {
+      const key = itemKey(offer.items[0])
+      const limit = Math.min(offer.stock, pair.needs.get(key) || 0)
+      if (!limit) continue
+      const col = model.variable(limit, 0, 1)
+      rows.push(offer)
+      bill.set(col, offer.price)
+      const supply = bySku.get(key) || new Map<number, number>()
+      supply.set(col, 1)
+      bySku.set(key, supply)
+    }
+    if (!bill.size) return
+    model.row(bill, spend, spend)
+  }
+  for (const [key, terms] of bySku) model.row(terms, 0, pair.needs.get(key)!)
+  model.row(new Map(rows.map((_, j) => [j, 1])), pair.upper, pair.upper)
+  const solution = model.solve(highs, pair.upper, { optional: true })
+  if (!solution.length) return
+  const selected = rows.flatMap((offer, j) =>
+    solution[j] ? [{ offer, units: solution[j], batch: 1 }] : [],
+  )
+  return { selected, maxCovered: pair.have + pair.upper, cost: pair.cost }
 }
 
 // Lower bound for a shop that must be used. The delivered charge can
@@ -279,6 +339,14 @@ function competitiveDonors(
   }
 }
 
+interface Solution {
+  selected: Selection[]
+  maxCovered: number
+  maxAvailable: number
+  stockShortfall?: Item[]
+  cost: number
+}
+
 /** All supply can be selected simultaneously. This gives an attainable upper
  * bound on coverage before price enters the model, even for an incomplete BOM. */
 export function choose(
@@ -289,25 +357,65 @@ export function choose(
   flexible: boolean,
   uncolored = false,
   budget?: number,
+  goal?: number,
   exactBatches = false,
   priceCeiling?: number,
-): {
-  selected: Selection[]
-  maxCovered: number
-  maxAvailable: number
-  stockShortfall?: Item[]
-  cost: number
-} {
+  looseSolution?: Solution,
+): Solution {
+  const baseline = (o: Offer) => o.kind === 'loose' || (!!o.quotedAt && !o.setNumber)
+  // A partial target does not force any particular part or seller. If loose
+  // stock alone can meet it, that basket still bounds the price. A cheaper
+  // mix may use entirely different pieces, so keep every competitive listing.
+  if (
+    goal !== undefined &&
+    priceCeiling === undefined &&
+    !exactBatches &&
+    !flexible &&
+    offers.some((o) => !baseline(o)) &&
+    offers.some((o) => o.kind === 'loose')
+  ) {
+    const witness = choose(
+      highs,
+      target,
+      owned,
+      offers.filter(baseline),
+      false,
+      uncolored,
+      budget,
+      goal,
+    )
+    if (witness.maxCovered >= goal) {
+      // Reaching the goal is now provably feasible even under this tighter
+      // ceiling, so enforce it directly instead of maximizing progress again.
+      priceCeiling = witness.cost
+      looseSolution = witness
+      budget = undefined
+    }
+  }
   // A single unit that already costs more than the entire budget can never
   // be purchased. Keep it in the no-budget availability diagnostic. Apply this
   // shortcut only to exact colors and shops without a minimum, so that no
   // other listing can depend on that unit for eligibility.
-  if (!flexible && budget !== undefined && !exactBatches) {
+  const bound = budget ?? priceCeiling
+  if (!flexible && bound !== undefined && !exactBatches) {
     const over: Offer[] = [],
       rest: Offer[] = []
-    for (const o of offers) (o.price > budget && !o.minimum ? over : rest).push(o)
+    for (const o of offers)
+      (!o.minimum && (o.price > bound || floorCost(o, o.price) > bound) ? over : rest).push(o)
     if (over.length) {
-      const result = choose(highs, target, owned, rest, false, uncolored, budget)
+      const result = choose(
+        highs,
+        target,
+        owned,
+        rest,
+        false,
+        uncolored,
+        budget,
+        goal,
+        false,
+        priceCeiling,
+        looseSolution,
+      )
       const missing = new Map(result.stockShortfall!.map((x) => [itemKey(x), { ...x }]))
       for (const o of over) {
         if (!missing.size) break
@@ -328,8 +436,8 @@ export function choose(
   // stock bounds unless the cheaper supply alone is proved sufficient.
   // A quoted figure may be the only source of a print. Include these
   // bundles in the initial loose basket, preserving their full contents.
-  const baseline = (o: Offer) => o.kind === 'loose' || (!!o.quotedAt && !o.setNumber)
   if (
+    goal === undefined &&
     priceCeiling === undefined &&
     !exactBatches &&
     !flexible &&
@@ -367,6 +475,7 @@ export function choose(
           competitive,
           false,
           uncolored,
+          undefined,
           undefined,
           false,
           witness.cost,
@@ -564,6 +673,7 @@ export function choose(
   // attributing their deficits to any particular color.
   const stockShortfall: Item[] | undefined =
     flexible && target.some((row) => row.hidden) ? undefined : []
+  const compareColors = stockShortfall === undefined
   let maxAvailable = 0
   for (const group of groups.values()) {
     let protectedCount = 0
@@ -578,7 +688,7 @@ export function choose(
       ? Math.min(group.total.available, protectedCount + group.flexible)
       : protectedCount
     maxAvailable = safe(maxAvailable + available)
-    if (budget !== undefined) {
+    if (budget !== undefined || goal !== undefined) {
       // A spend limit can make all-stock coverage unattainable. Add explicit
       // demand variables, maximize their sum, then fix that integer optimum.
       const fixed: Terms = new Map()
@@ -589,7 +699,12 @@ export function choose(
           const covered = model.variable(limit)
           model.row(new Map([...stock.terms, [covered, -1]]), -stock.owned)
           if (group.flexible) fixed.set(covered, 1)
-          else model.coverage[covered] = -1
+          else {
+            model.coverage[covered] = -1
+            // Partial baskets can trade an exact piece from a strict group
+            // for a recolored one elsewhere. Count both kinds of group.
+            if (compareColors) model.exact[covered] = -1
+          }
         }
         if (group.flexible && stock.available) {
           const exact = model.variable(Math.min(need.qty, stock.available), 0, 0, -1)
@@ -625,16 +740,60 @@ export function choose(
     if (group.flexible && available > group.total.owned)
       model.row(group.total.terms, available - group.total.owned)
   }
-  const quantities = model.solve(highs, (budget === undefined ? maxAvailable : 0) - count(owned))
-  const maxCovered =
-    budget === undefined
-      ? maxAvailable
-      : model.coverage.reduce((n, c, j) => safe(n - c * quantities[j]), 0)
+  let priceFloor = 0
+  if (goal !== undefined && !flexible && !exactBatches) {
+    const bounds = partialBounds(
+      target,
+      owned,
+      listings,
+      model.limits,
+      Math.min(goal, maxAvailable),
+      budget === undefined,
+      limit,
+    )
+    if (bounds?.cart) return { ...bounds.cart, maxAvailable, stockShortfall }
+    // If every competitive listing was already in the solved baseline, keep
+    // its purchases while reporting stock across the entire offer pool.
+    if (bounds?.exclude && looseSolution) {
+      const excluded = new Set(bounds.exclude)
+      if (listings.every((l) => !model.limits[l.col] || baseline(l.offer) || excluded.has(l.col)))
+        return { ...looseSolution, maxAvailable, stockShortfall }
+    }
+    if (bounds?.pair) {
+      const cart = tryPair(highs, bounds.pair)
+      if (cart) return { ...cart, maxAvailable, stockShortfall }
+    }
+    if (bounds?.exclude) {
+      for (const col of bounds.exclude) model.limits[col] = 0
+      priceFloor = bounds.minimum
+      model.row(new Map(model.prices.map((c, j) => [j, c])), priceFloor)
+    }
+  }
+  const variableCoverage = budget !== undefined || goal !== undefined
+  const quantities = model.solve(highs, (variableCoverage ? 0 : maxAvailable) - count(owned), {
+    goal: goal === undefined ? undefined : Math.min(goal, maxAvailable),
+    capped: budget !== undefined,
+    priceFloor,
+  })
+  const maxCovered = !variableCoverage
+    ? maxAvailable
+    : model.coverage.reduce((n, c, j) => safe(n - c * quantities[j]), 0)
   const selected: Selection[] = listings.flatMap(({ offer, col, batch }) =>
     quantities[col] ? [{ offer, units: quantities[col], batch }] : [],
   )
   if (!exactBatches && !packOrders(selected))
-    return choose(highs, target, owned, offers, flexible, uncolored, budget, true, priceCeiling)
+    return choose(
+      highs,
+      target,
+      owned,
+      offers,
+      flexible,
+      uncolored,
+      budget,
+      goal,
+      true,
+      priceCeiling,
+    )
   const cost = model.prices.reduce((sum, c, j) => safe(sum + c * quantities[j]), 0)
   return { selected, maxCovered, maxAvailable, stockShortfall, cost }
 }

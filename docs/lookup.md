@@ -16,6 +16,14 @@ Use **Home delivery** to compare CZK costs delivered to Czechia. A shortcut runs
 
 **Model only** subtracts known figure assemblies and sticker sheets. Shared parts remain in the bill in the quantities used outside the figures. Printed elements remain mandatory. A catalog match does not imply a box, paper manual, spares, or a new sealed set. The manufacturer count can differ from the expanded bill. The solver uses the expanded bill for every route in the same scope.
 
+## Compare a partial rebuild with a tight budget
+
+1. Look up **40899** with **Home delivery** and choose **Donors + loose**. Keep the full set selected. At 276 required pieces, **90%** means at least 249 exact matches unless you have explicitly allowed hidden color changes.
+2. Under **Plan settings**, enter **498.99** to stay strictly below 499 Kč and choose **90%**. The limit includes delivery. If 249 pieces are out of reach, the app maximizes the number covered and minimizes the price for that count. Choose **Remove limit** to test the price of reaching 90%. Select **100%** to maximize coverage again. A percentage counts units, so a missing hinge can still prevent assembly.
+3. If KockarCZBricks stock is available, change just that seller to **Parcel point** or **Bohumín**. The other shops retain their own delivery methods. The 1 Kč Bohumín rate needs an agreed meeting and excludes travel. The app preserves this setting on a compatible refresh.
+4. Choose **Check a donor deal**. Try a number from [Alza](https://www.alza.cz/hracky/levne-lego-creator-3v1/18851175.htm) or [Allegro](https://allegro.cz/kategorie/sady-creator-3-in-1-305697). The connected app checks the public inventory, while an offline snapshot can check donor inventories it already contains. The exact overlap excludes spares and caps duplicates at the target quantity. The useful count deducts enabled personal inventory.
+5. Enter the complete box price, condition, available copies and flat shipping charge. For Allegro, enter the actual seller. Use the same seller name for listings that ship together. Use zero only if free delivery is confirmed. Adding a deal lets the solver consider it alongside every other enabled source. Entered prices stay local and keep their date on a refresh of the same target, version and delivery mode. Changes to a listing still need to be entered manually.
+
 ## Try the Ultimate Collector Series Millennium Falcon
 
 1. Enter **75192** or **75192-1**. Choose **Home delivery** or **Pickup** for Czech offers in CZK. Select **Find set**. The first search downloads the catalog and checks pages of in-stock sets. Canceling keeps the preceding project.

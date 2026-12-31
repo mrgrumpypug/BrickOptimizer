@@ -7,6 +7,12 @@
 3. Compare the three routes, then expand a seller's purchases. If a whole set is available, its delivered price becomes your starting **Spending limit**. Set a different amount or remove the limit to see the maximum possible coverage. Exclude sellers or turn on **New pieces only** under **Plan settings**.
 4. A partial price pays for the covered pieces only. **Export plan → Missing only** lists what you still need. **Sources** shows timestamps and delivery assumptions. Check the set edition, fee, stock and packed weight before buying. The planner never places an order.
 
+### Test a discounted donor
+
+Choose **Donors + loose** and open **Plan settings**. Enter a spending limit and select **90%** to look for an affordable partial rebuild. For a strict 499 Kč ceiling use 498.99 Kč. The goal counts pieces, so check the missing list for structural parts. Remove the limit and choose **100%** to see how much stock is available.
+
+Use **Check a donor deal**, enter an Alza or Allegro set number, then review the matching pieces. Enter the seller's actual price, delivery, condition and stock. Separate sellers incur separate shipping. You can independently choose home delivery, parcel pickup or prearranged Bohumín collection for KockarCZBricks when that source is available. Travel is extra.
+
 ### Compare the rebuild with a complete box
 
 Choose **Donors + loose** to exclude the original. **Pick a Brick alone** shows how many components the manufacturer's shop lists and the corresponding delivered cost. If the set includes catalog figures or sticker sheets, try **Model only**. Printed pieces remain required. Compare complete plans with complete plans.

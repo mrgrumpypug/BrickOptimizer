@@ -341,6 +341,7 @@ export function ImportDialog({ kind, c, offer }: { kind: Entry; c: Controls; off
                     ? offer.elementId
                     : undefined,
                 quotedAt: offer.quotedAt,
+                dealAt: offer.dealAt && setNumber.trim() ? new Date().toISOString() : undefined,
               }
             : {}),
           id: id.trim() || (loose ? 'part-' + String(Date.now()) : ''),

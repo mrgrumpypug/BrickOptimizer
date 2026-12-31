@@ -1,4 +1,5 @@
 import { useState } from 'preact/hooks'
+import { CheckDeal } from './deals.tsx'
 import {
   ArrowLeft,
   Plus,
@@ -101,6 +102,7 @@ export function Offers({ c }: { c: Controls }) {
               <FileDown />
             </button>
           )}
+          {type === 'set' && <CheckDeal c={c} />}
           {type === 'set' && (
             <button onClick={() => show({ kind: 'donors' })}>
               <Files />

@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import init, { type Model } from 'highs'
 import { compare, optimize } from '../src/core/plan.ts'
 import type { Item, Need, Offer, Project } from '../src/core/project.ts'
-import { defaults, money, mergeRows, validateProject } from '../src/core/project.ts'
+import { coverageGoal, defaults, money, mergeRows, validateProject } from '../src/core/project.ts'
 
 const highs = await init()
 function part(part: string, qty = 1, color = 'red', hidden = 0): Need {
@@ -35,6 +35,130 @@ function project(target: Need[], offers: Offer[] = [], owned: Item[] = []): Proj
     settings: defaults(),
   }
 }
+
+test('a coverage target is a minimum whole piece count, with delivery and a hard budget', () => {
+  const p = project(
+    [part('A', 275), part('B')],
+    [
+      set('common', 2, [part('A')], { kind: 'loose', stock: 275, shipping: 7 }),
+      set('rare', 300, [part('B')], { shipping: 7 }),
+    ],
+    [part('A', 3)],
+  )
+  p.settings.coveragePercent = 90
+  const plan = optimize(highs, p)
+  assert.deepEqual(plan.goal, { percent: 90, pieces: 249, reached: true })
+  assert.equal(plan.covered, 249)
+  assert.equal(plan.total, 499)
+  assert.equal(plan.missing, 27)
+  assert.equal(plan.maxAvailable, 276)
+  p.settings.budget = 498
+  const capped = optimize(highs, p)
+  assert.deepEqual(capped.goal, { percent: 90, pieces: 249, reached: false })
+  assert.equal(capped.total, 497)
+  assert.equal(capped.covered, 248)
+  assert.equal(capped.maxAvailable, 276)
+  p.settings.budget = 0
+  assert.equal(optimize(highs, p).covered, 3)
+  p.settings.inventoryOnly = true
+  assert.equal(optimize(highs, p).goal, undefined)
+})
+
+test('a target keeps useful extra pieces on a price tie and reports supply gaps honestly', () => {
+  const p = project(
+    [part('A', 10)],
+    [
+      set('smaller', 5, [part('A', 5)]),
+      set('larger', 5, [part('A', 7)]),
+      set('all', 6, [part('A', 10)]),
+    ],
+  )
+  p.settings.coveragePercent = 50
+  assert.equal(optimize(highs, p).covered, 7)
+  p.offers.splice(0, 1)
+  p.offers.pop()
+  p.settings.coveragePercent = 90
+  const partial = optimize(highs, p)
+  assert.equal(partial.covered, 7)
+  assert.equal(partial.goal?.reached, false)
+  p.settings.disabledChannels = ['local']
+  assert.equal(optimize(highs, p).covered, 0)
+  assert.equal(optimize(highs, p).goal?.reached, false)
+})
+
+test('a shop minimum and a second shop service threshold can cover extras at the same price', () => {
+  const p = project(
+    [part('A', 6), part('B', 6)],
+    [
+      set('first', 1, [part('A')], {
+        kind: 'loose',
+        seller: 'one',
+        stock: 6,
+        minimum: 5,
+        shipping: 2,
+      }),
+      set('second', 1, [part('B')], {
+        kind: 'loose',
+        seller: 'two',
+        stock: 6,
+        service: 15,
+        waiveServiceAt: 5,
+        shipping: 2,
+      }),
+    ],
+  )
+  p.settings.coveragePercent = 75
+  const tied = optimize(highs, p)
+  assert.deepEqual([tied.goal?.pieces, tied.covered, tied.total, tied.shipping], [9, 10, 14, 4])
+  assert.equal(tied.leftovers.length, 0)
+
+  // The cheap relaxation asks for an odd subtotal from an even-priced shop.
+  // Only an actual integer basket can establish a price or a coverage count.
+  p.offers[0].price = 2
+  p.offers[0].minimum = 7
+  const whole = optimize(highs, p)
+  assert.deepEqual([whole.covered, whole.total, whole.shipping], [9, 17, 4])
+  p.settings.budget = 16
+  const capped = optimize(highs, p)
+  assert.deepEqual([capped.covered, capped.total, capped.maxAvailable], [6, 8, 12])
+  assert.equal(capped.goal?.reached, false)
+})
+
+test('a strict group earns an exact match when competing with a recolor for the same price', () => {
+  const p = project(
+    [part('A', 3, 'red', 3), part('B')],
+    [
+      set('all swaps', 1, [part('A', 3, 'blue')]),
+      set('one exact', 1, [part('A', 2, 'blue'), part('B')]),
+    ],
+  )
+  p.settings.allowHiddenColors = true
+  for (const budget of [1, undefined]) {
+    p.settings.budget = budget
+    p.settings.coveragePercent = budget ? undefined : 75
+    const plan = optimize(highs, p)
+    assert.equal(plan.covered, 3)
+    assert.equal(plan.swapped, 2)
+  }
+})
+
+test('validate and normalize percentage settings without rounding down', () => {
+  const p = project([part('A')])
+  for (const n of [0, -1, 1.5, 101, Infinity, NaN]) {
+    p.settings.coveragePercent = n
+    assert.throws(() => validateProject(p), /coverage/i)
+  }
+  p.settings.coveragePercent = 100
+  assert.equal(validateProject(p).settings.coveragePercent, undefined)
+  assert.equal(coverageGoal(0, 90), 0)
+  assert.equal(coverageGoal(1, 1), 1)
+  assert.equal(coverageGoal(276, 90), 249)
+  assert.equal(coverageGoal(7541, 90), 6787)
+  assert.equal(
+    coverageGoal(Number.MAX_SAFE_INTEGER, 99),
+    Number((BigInt(Number.MAX_SAFE_INTEGER) * 99n + 99n) / 100n),
+  )
+})
 
 test('overlapping donor sets beat a greedy basket and buying the original set', () => {
   const target = [...'ABCDEF'].map((x) => part(x))
@@ -193,7 +317,9 @@ function evaluate(p: Project, copies: number[]) {
   for (const { o, subtotal } of sellers.values()) {
     if (subtotal < (o.minimum || 0)) return undefined
     cost +=
-      subtotal + (o.threshold && subtotal >= o.threshold ? o.reducedShipping || 0 : o.shipping)
+      subtotal +
+      (o.threshold && subtotal >= o.threshold ? o.reducedShipping || 0 : o.shipping) +
+      (o.waiveServiceAt && subtotal >= o.waiveServiceAt ? 0 : o.service || 0)
   }
   if (p.settings.budget !== undefined && cost > p.settings.budget) return undefined
   const slots: { part: string; color: string; flex: boolean }[] = []
@@ -224,6 +350,10 @@ function evaluate(p: Project, copies: number[]) {
   const exact = assignment.size
   assignment.clear()
   slots.forEach((_, i) => attach(i, new Set(), true))
+  if (p.settings.coveragePercent) {
+    const goal = Math.ceil((slots.length * p.settings.coveragePercent) / 100)
+    return [-Math.min(assignment.size, goal), cost, -assignment.size, 0 - exact, pieces]
+  }
   return [-assignment.size, cost, 0 - exact, pieces]
 }
 
@@ -417,6 +547,8 @@ test('agrees with exhaustive baskets and per-piece matching on 250 seeded market
         o.minimum = trial % 6 || undefined
         o.threshold = 4 + (trial % 9)
         o.reducedShipping = trial % 2
+        o.service = 4
+        o.waiveServiceAt = 3 + (trial % 8)
       }
     })
     const constrained = optimize(highs, p)
@@ -437,6 +569,23 @@ test('agrees with exhaustive baskets and per-piece matching on 250 seeded market
       ],
       oracle(p),
       'Delivery trial ' + trial + ' ' + JSON.stringify(p),
+    )
+    p.settings.coveragePercent = 1 + ((trial * 41) % 99)
+    const goal = Math.ceil(
+      (p.target.reduce((sum, t) => sum + t.qty, 0) * p.settings.coveragePercent) / 100,
+    )
+    const partial = optimize(highs, p)
+    assert.equal(partial.maxAvailable, constrained.maxAvailable)
+    assert.deepEqual(
+      [
+        -Math.min(goal, partial.covered),
+        partial.total,
+        -partial.covered,
+        partial.swapped - partial.covered,
+        partial.fromSets + partial.fromLoose + partial.leftovers.reduce((s, x) => s + x.qty, 0),
+      ],
+      oracle(p),
+      'Coverage trial ' + trial + ' ' + JSON.stringify(p),
     )
   }
 })

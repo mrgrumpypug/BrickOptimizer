@@ -13,6 +13,23 @@ const run = (...args: string[]) =>
     encoding: 'utf8',
   })
 
+test('CLI reports partial coverage, enforces the spending limit and rejects invalid goals', () => {
+  const partial = run('examples/demo.json', '--coverage', '90')
+  assert.equal(partial.status, 0, partial.stderr)
+  const plan = JSON.parse(partial.stdout).plan
+  assert.deepEqual(plan.goal, { percent: 90, pieces: 257, reached: true })
+  assert.ok(plan.covered >= 257)
+  assert.ok(plan.total < 5032)
+  const capped = run('examples/demo.json', '--coverage', '90', '--budget', '0')
+  assert.equal(capped.status, 0, capped.stderr)
+  const result = JSON.parse(capped.stdout).plan
+  assert.equal(result.goal.reached, false)
+  assert.equal(result.total, 0)
+  const invalid = run('examples/demo.json', '--coverage', '101')
+  assert.notEqual(invalid.status, 0)
+  assert.match(invalid.stderr, /coverage/i)
+})
+
 test('CLI reports proof-backed totals, compares strict and flexible and exports valid CSV', () => {
   const exact = run(
     'examples/target.csv',

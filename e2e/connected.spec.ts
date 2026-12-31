@@ -157,6 +157,46 @@ test.beforeEach(async ({ page }) => {
   await expect(page.locator('.cost > strong')).toHaveText('€50.32')
 })
 
+test('a deal checks just the donor number and keeps the selected target and flat shipping', async ({
+  page,
+}) => {
+  const box = page.getByLabel('Set number', { exact: true })
+  await box.fill('888')
+  await box.press('Enter')
+  const total = page.locator('.cost > strong')
+  await expect(total).toHaveText('73 Kč')
+  await page.getByRole('button', { name: 'Check a donor deal' }).click()
+  const form = page.getByRole('dialog')
+  const id = form.getByLabel('Donor set number')
+  await id.fill('888')
+  await form.getByRole('button', { name: 'Check parts' }).click()
+  await expect(form.getByText('Choose a different set from the target.')).toBeVisible()
+  await id.fill('31147')
+  await form.getByRole('button', { name: 'Check parts' }).click()
+  await expect(form.getByText('3 exact matches out of 3 needed')).toBeVisible()
+  await expect(box).toHaveValue('888')
+  await form.getByText('See matching parts').click()
+  await expect(form.locator('.deal-parts > div')).toHaveCount(2)
+  await form.getByLabel('Retailer').selectOption({ label: 'Allegro' })
+  await form.getByLabel('Seller').fill('Example Shop')
+  await form.getByLabel('Price per set').fill('25')
+  await expect(form.getByLabel('Shipping')).toHaveValue('')
+  await form.getByLabel('Shipping').fill('20')
+  await expect(form.getByText(/45 Kč for one box delivered/)).toBeVisible()
+  await form.getByRole('button', { name: 'Add deal to plan' }).click()
+  await expect(form).not.toBeVisible()
+  await expect(total).toHaveText('45 Kč')
+  expect(calls).toEqual([
+    { set: '888-1', delivery: 'home' },
+    { set: '31147-1', delivery: 'inventory' },
+  ])
+  await page.getByRole('button', { name: 'Search again' }).click()
+  await expect(page.getByText('Opened 888-1.')).toBeVisible()
+  await expect(total).toHaveText('45 Kč')
+  await page.getByLabel('Allegro', { exact: true }).uncheck()
+  await expect(total).toHaveText('73 Kč')
+})
+
 test('one public number, donor plan, whole-set ceiling, stock condition and restored snapshot', async ({
   page,
 }) => {

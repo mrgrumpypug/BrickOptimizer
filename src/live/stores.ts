@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { money, integer, numberField } from '../core/project.ts'
 import type { Item, Offer } from '../core/project.ts'
-import { looseTerms, providers, storeLink } from '../core/lookup.ts'
+import { looseTerms, partsDeliveryNote, providers, storeLink } from '../core/lookup.ts'
 import type { Delivery, Source, Progress, Crosswalk } from '../core/lookup.ts'
 import { day, quoteLife, readText } from './remote.ts'
 import type { ReadSource } from './remote.ts'
@@ -474,17 +474,7 @@ export async function looseStore(publicBill: Item[], delivery: Delivery, read: R
   const source: Source = {
     provider: 'kockar',
     at: stamp(file.at),
-    detail:
-      offers.length +
-      ' lots. Configured minimum ' +
-      looseTerms.minimum / 100 +
-      ' Kč. Balíkovna ' +
-      (delivery === 'pickup'
-        ? 'pickup ' + looseTerms.pickup / 100
-        : 'home ' + looseTerms.home / 100) +
-      ' Kč for one parcel up to ' +
-      looseTerms.maxGrams / 1000 +
-      ' kg. Confirm rates and packed weight.',
+    detail: partsDeliveryNote(delivery === 'pickup' ? 'pickup' : 'home', offers.length),
   }
   return { offers, skipped, source, mappings }
 }

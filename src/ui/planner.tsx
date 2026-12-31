@@ -29,7 +29,9 @@ import {
   ScanLine,
 } from 'lucide-preact'
 import { Budget, Routes, Sources } from './connected.tsx'
+import { CheckDeal } from './deals.tsx'
 import { looseTerms, providers } from '../core/lookup.ts'
+import { partsMethod, withPartsMethod } from '../core/workspace.ts'
 import { looseCSV } from '../formats/report.ts'
 import { MarketTools, PickDownload } from './sourcing.tsx'
 import { activeBill, count, itemKey, decimal } from '../core/project.ts'
@@ -96,6 +98,7 @@ function SettingsPanel({ c }: { c: Controls }) {
     update({ ...p, settings: { ...s, ...changes } })
   }
   const channels = [...new Set(p.offers.map((o) => o.channel))].sort()
+  const collection = partsMethod(p)
   const hidden = activeBill(p).reduce((sum, x) => sum + (x.hidden || 0), 0)
   return (
     <aside class={'card preferences' + (expanded ? ' expanded' : '')}>
@@ -147,10 +150,30 @@ function SettingsPanel({ c }: { c: Controls }) {
           </>
         )}
       </div>
-      {!s.inventoryOnly &&
-        (p.lookup || s.budget !== undefined || s.newOnly || p.offers.some((o) => o.condition)) && (
-          <div class="settings-group live-settings">
-            <Budget c={c} />
+      {!s.inventoryOnly && (
+        <div class="settings-group live-settings">
+          <Budget c={c} />
+          {collection && s.useLoose && !s.disabledChannels.includes(providers.kockar.name) && (
+            <div class="parts-method">
+              <label>
+                KockarCZBricks delivery
+                <select
+                  value={collection}
+                  onChange={(e) => update(withPartsMethod(p, e.currentTarget.value))}
+                >
+                  <option value="home">Home · {looseTerms.home / 100} Kč</option>
+                  <option value="pickup">Parcel point · {looseTerms.pickup / 100} Kč</option>
+                  <option value="bohumin">Bohumín · {looseTerms.bohumin / 100} Kč</option>
+                </select>
+              </label>
+              <p class="hint">
+                {collection === 'bohumin'
+                  ? 'Arrange collection in Bohumín. Travel costs are extra.'
+                  : 'Other sellers keep their own rates.'}
+              </p>
+            </div>
+          )}
+          {(p.lookup || s.newOnly || p.offers.some((o) => o.condition)) && (
             <Toggle
               label="New pieces only"
               sub={
@@ -161,8 +184,9 @@ function SettingsPanel({ c }: { c: Controls }) {
               checked={!!s.newOnly}
               change={(v) => patch({ newOnly: v })}
             />
-          </div>
-        )}
+          )}
+        </div>
+      )}
       {!s.inventoryOnly && (
         <div class="settings-group channels">
           <h3>Buying channels</h3>
@@ -189,6 +213,7 @@ function SettingsPanel({ c }: { c: Controls }) {
             )
           })}
           {!channels.length && <small>Add a set or price list to start comparing sellers.</small>}
+          <CheckDeal c={c} />
           <button class="link" onClick={() => go('Offers')}>
             Manage offers <ArrowRight />
           </button>
@@ -257,12 +282,16 @@ function Total({ comparison, p }: { comparison: Comparison; p: Project }) {
         </p>
       </div>
     )
-  if (!plan.orders.length && plan.missing)
+  if (!plan.orders.length && plan.missing && !plan.goal)
     return (
       <div class="cost">
         <span class="cost-label">Still needed</span>
         <strong>{plan.missing.toLocaleString('en-US')}</strong>
-        <p>Enable or add offers to price missing parts.</p>
+        <p>
+          {plan.maxAvailable > plan.covered
+            ? 'No purchase fits the spending limit.'
+            : 'Enable or add offers to price missing parts.'}
+        </p>
       </div>
     )
   return (
@@ -677,8 +706,12 @@ function Orders({ c, plan }: { c: Controls; plan: Plan }) {
             )}
             {checker && (
               <p class="parcel-note">
-                The quoted rate assumes one parcel up to {looseTerms.maxGrams / 1000} kg. Confirm
-                packed weight and{' '}
+                {partsMethod(p) === 'bohumin'
+                  ? 'Arrange collection in Bohumín. Travel excluded. Check '
+                  : (partsMethod(p) === 'pickup' ? 'Parcel point. ' : '') +
+                    'Assumes one parcel up to ' +
+                    looseTerms.maxGrams / 1000 +
+                    ' kg. Confirm packed weight and '}
                 <a href={providers.kockar.url} target="_blank" rel="noopener noreferrer">
                   delivery rates
                 </a>
@@ -707,15 +740,27 @@ function Orders({ c, plan }: { c: Controls; plan: Plan }) {
           </div>
         </div>
       ) : (
-        <Empty title={plan.missing ? 'No applicable offers' : 'No purchases needed'}>
+        <Empty
+          title={
+            plan.goal?.reached || !plan.missing
+              ? 'No purchases needed'
+              : plan.maxAvailable > plan.covered
+                ? 'No purchase fits the limit'
+                : 'No applicable offers'
+          }
+        >
           <p>
-            {plan.missing
-              ? p.offers.length
-                ? 'Check enabled channels and stock.'
-                : 'Supply a donor set or a price list to compare costs.'
-              : 'Your inventory covers this build.'}
+            {plan.goal?.reached
+              ? 'Your inventory covers your target. Raise it to price more pieces.'
+              : plan.maxAvailable > plan.covered
+                ? 'Raise the spending limit to cover more pieces, including delivery.'
+                : plan.missing
+                  ? p.offers.length
+                    ? 'Check enabled channels and stock.'
+                    : 'Supply a donor set or a price list to compare costs.'
+                  : 'Your inventory covers this build.'}
           </p>
-          {plan.missing > 0 && (
+          {plan.missing > 0 && !plan.goal?.reached && (
             <div class="actions">
               <button onClick={() => show({ kind: 'set' })}>
                 <Plus /> Add donor set
@@ -843,21 +888,39 @@ function PlanCard({ c, comparison }: { c: Controls; comparison: Comparison }) {
           <ChevronRight />
         </button>
       )}
-      {plan.mode === 'shopping' && plan.missing > 0 && p.settings.budget !== undefined && (
+      {plan.goal && (
         <p class="stock-note">
-          {beyondLimit > 0 ? (
-            <>
-              Removing the {formattedPrice(p.settings.budget, p)} limit would cover{' '}
-              {plural(beyondLimit, 'more piece')}.{' '}
-            </>
-          ) : (
-            <>Raising the spending limit would not cover more pieces. </>
-          )}
-          {unavailable > 0 && (
-            <strong>{plural(unavailable, 'piece')} unavailable from the selected sources.</strong>
-          )}
+          <strong>
+            {plan.goal.percent}% target {plan.goal.reached ? 'met' : 'missed'}
+          </strong>
+          {' · '}
+          {plural(plan.goal.pieces, 'piece')} needed.
+          {plan.goal.reached
+            ? ' Cost takes priority beyond the target.'
+            : plan.maxAvailable < plan.goal.pieces
+              ? ' Selected sources can supply at most ' + plural(plan.maxAvailable, 'piece') + '.'
+              : ' This is the highest coverage within your spending limit.'}
+          {plan.missing > 0 && ' Missing pieces may prevent assembly.'}
         </p>
       )}
+      {plan.mode === 'shopping' &&
+        plan.missing > 0 &&
+        p.settings.budget !== undefined &&
+        !plan.goal && (
+          <p class="stock-note">
+            {beyondLimit > 0 ? (
+              <>
+                Removing the {formattedPrice(p.settings.budget, p)} limit would cover{' '}
+                {plural(beyondLimit, 'more piece')}.{' '}
+              </>
+            ) : (
+              <>Raising the spending limit would not cover more pieces. </>
+            )}
+            {unavailable > 0 && (
+              <strong>{plural(unavailable, 'piece')} unavailable from the selected sources.</strong>
+            )}
+          </p>
+        )}
       {plan.swapped > 0 && (
         <button class="swap-note" onClick={() => setView('Color changes')}>
           <ArrowRightLeft />

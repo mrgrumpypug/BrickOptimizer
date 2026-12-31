@@ -2,6 +2,7 @@ import type { Estimate } from './lookup.ts'
 import type { Highs } from 'highs'
 import {
   count,
+  coverageGoal,
   itemKey,
   mergeRows,
   safe,
@@ -54,6 +55,7 @@ export interface Plan extends Summary {
   fromSets: number
   fromLoose: number
   swapped: number
+  goal?: { percent: number; pieces: number; reached: boolean }
   orders: Order[]
   allocations: Allocation[]
   shortfall: Need[]
@@ -93,6 +95,8 @@ export function eligible(p: Project) {
 
 function compute(highs: Highs, p: Project): Plan {
   const target = activeBill(p)
+  const percent = p.settings.inventoryOnly ? undefined : p.settings.coveragePercent
+  const goal = percent === undefined ? undefined : coverageGoal(count(target), percent)
   const flexible = p.settings.allowHiddenColors
   const owned = p.settings.useOwned ? p.owned : []
   const { selected, maxCovered, maxAvailable, stockShortfall, cost } = choose(
@@ -103,6 +107,7 @@ function compute(highs: Highs, p: Project): Plan {
     flexible,
     p.catalog === 'rebrickable',
     p.settings.budget,
+    goal,
   )
   const orders = new Map<string, Order>()
   const purchases = new Map<string, Purchase>()
@@ -248,6 +253,9 @@ function compute(highs: Highs, p: Project): Plan {
     fromSets,
     fromLoose,
     swapped,
+    ...(goal !== undefined && percent !== undefined
+      ? { goal: { percent, pieces: goal, reached: covered >= goal } }
+      : {}),
     orders: Array.from(orders.values()),
     allocations,
     shortfall,
@@ -333,6 +341,7 @@ export function compare(highs: Highs, input: unknown, cache?: RouteCache): Compa
           settings: {
             ...p.settings,
             budget: undefined,
+            coveragePercent: undefined,
             useLoose: true,
             useSets: false,
             useOwned: false,
