@@ -39,6 +39,7 @@ import { RowEditor } from './data.tsx'
 import { InspectModel } from './inspection.tsx'
 import { DonorDialog } from './donors.tsx'
 import { DealDialog } from './deals.tsx'
+import { AddSetsDialog } from './collection.tsx'
 import { BulkDialog } from './bulk.tsx'
 
 function ExportDialog({ c, plan }: { c: Controls; plan: Plan }) {
@@ -218,8 +219,10 @@ function Guide({ c }: { c: Controls }) {
           </p>
           <h3>2. Add what you have</h3>
           <p>
-            In <strong>Inventory</strong>, add your collection or the contents of sets you can
-            dismantle. BOM only mode shows what remains without pricing it.
+            In <strong>Inventory</strong>, import loose pieces or use{' '}
+            <strong>Add sets by number</strong> on a Rebrickable build. Preview matches and adjust
+            copies before adding. Uncheck sets you want to keep assembled. BOM only mode shows what
+            remains without pricing it.
           </p>
           <h3>3. Add prices</h3>
           <p>
@@ -351,6 +354,8 @@ export function Dialogs({ c, editor, plan }: { c: Controls; editor: Editor; plan
       return <InspectModel c={c} />
     case 'deal':
       return <DealDialog c={c} />
+    case 'ownedSets':
+      return <AddSetsDialog c={c} />
     case 'donors':
       return <DonorDialog c={c} />
     case 'bulk':

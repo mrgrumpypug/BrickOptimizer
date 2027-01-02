@@ -96,6 +96,7 @@ export function applyLookup(previous: Project, fresh: Project): Project {
   const prior = previous.settings
   if (previous.catalog === fresh.catalog) {
     next.owned = previous.owned
+    if (previous.ownedSets) next.ownedSets = previous.ownedSets
     settings.useOwned = prior.useOwned
     if (sameContents(previous.target, fresh.target)) {
       next.target = previous.target

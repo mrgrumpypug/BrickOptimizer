@@ -88,6 +88,17 @@ export interface Settings {
   disabledChannels: string[]
 }
 
+/** A named group inside owned stock. Only enabled groups contribute to owned.
+ * The aggregate is also readable by version 1 clients that ignore grouping. */
+export interface OwnedSet {
+  setNumber: string
+  inventoryVersion: number
+  name: string
+  copies: number
+  enabled: boolean
+  items: Item[]
+}
+
 export interface Project {
   version: 1
   name: string
@@ -98,6 +109,7 @@ export interface Project {
   /** Anonymous original LDraw graph. Never synthesize geometry from a BOM. */
   model?: string
   owned: Item[]
+  ownedSets?: OwnedSet[]
   offers: Offer[]
   settings: Settings
 }
@@ -572,6 +584,52 @@ function readLookup(input: unknown): Lookup {
   }
 }
 
+export function groupedQuantities(sets: readonly OwnedSet[]) {
+  const amounts = new Map<string, number>()
+  for (const group of sets) {
+    if (!group.enabled) continue
+    for (const row of group.items) {
+      const key = itemKey(row)
+      amounts.set(key, safe((amounts.get(key) || 0) + safe(row.qty * group.copies)))
+    }
+  }
+  return amounts
+}
+
+function readOwnedSets(raw: unknown, catalog: Catalog, owned: Item[]) {
+  if (raw === undefined) return []
+  if (catalog !== 'rebrickable') throw new Error('Named sets require Rebrickable IDs.')
+  const seen = new Set<string>()
+  const sets = array(raw, 'owned sets').map((entry): OwnedSet => {
+    const r = record(entry, 'an owned set')
+    const setNumber = normalizeSet(nameField(r.setNumber, 'set number'))
+    const inventoryVersion = integer(r.inventoryVersion, 'inventory version', 1)
+    const id = setNumber + '@' + inventoryVersion
+    if (seen.has(id)) throw new Error('Duplicate owned set. Change copies instead.')
+    seen.add(id)
+    const copies = integer(r.copies, 'copies', 1)
+    const items = mergeRows(array(r.items, 'owned set parts'), catalog)
+    if (!items.length) throw new Error('An owned set must include pieces.')
+    safe(count(items) * copies)
+    return {
+      setNumber,
+      inventoryVersion,
+      copies,
+      enabled: flag(r.enabled, 'owned set availability'),
+      name: nameField(r.name, 'owned set name'),
+      items,
+    }
+  })
+  const stock = new Map(owned.map((r) => [itemKey(r), r.qty]))
+  for (const [key, qty] of groupedQuantities(sets)) {
+    if ((stock.get(key) || 0) < qty)
+      throw new Error(
+        'An owned set needs these pieces. Convert the set to loose parts before editing them.',
+      )
+  }
+  return sets
+}
+
 /** Normalize at each trust boundary, including imported, restored and command-line projects. */
 export function validateProject(raw: unknown): Project {
   const p = record(raw, 'a BrickOptimizer project')
@@ -632,6 +690,8 @@ export function validateProject(raw: unknown): Project {
     }
     if (!trimmed.length && settings.buildOnly) throw new Error('This set has no separate model.')
   }
+  const owned = mergeRows(array(p.owned, 'owned pieces'), catalog)
+  const ownedSets = readOwnedSets(p.ownedSets, catalog, owned)
   return {
     version: 1,
     ...(lookup ? { lookup } : {}),
@@ -640,7 +700,8 @@ export function validateProject(raw: unknown): Project {
     catalog,
     target,
     ...(model ? { model } : {}),
-    owned: mergeRows(array(p.owned, 'owned pieces'), catalog),
+    owned,
+    ...(ownedSets.length ? { ownedSets } : {}),
     offers: validateOffers(p.offers, catalog),
     settings,
   }

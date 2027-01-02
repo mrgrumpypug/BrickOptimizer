@@ -16,6 +16,14 @@ Use **Home delivery** to compare CZK costs delivered to Czechia. A shortcut runs
 
 **Model only** subtracts known figure assemblies and sticker sheets. Shared parts remain in the bill in the quantities used outside the figures. Printed elements remain mandatory. A catalog match does not imply a box, paper manual, spares, or a new sealed set. The manufacturer count can differ from the expanded bill. The solver uses the expanded bill for every route in the same scope.
 
+## Count sets from your collection
+
+Choose **Add sets by number** in the planner or on **Inventory**. Use commas, spaces or line breaks. Repeated numbers count once. Change **Copies** in the preview for duplicates. A suffix such as `-2` selects the set edition. Append `@2` to request inventory revision 2. Without a revision, the connected app checks the latest catalog inventory. Offline mode uses the newest matching inventory saved in the project. If a number fails, no new pieces are added.
+
+The preview allocates exact design and color matches to your current stock first, then to the proposed sets in input order. It counts every target position once. The saved quantity includes other parts you can reuse for later builds. Public inventory lookups exclude spares and expand figures. No seller quotes, copy counts or personal stock are sent with these lookups. The planner still respects the **Use my inventory** setting.
+
+In the terminal, `node src/cli.ts --set 40899 --owned-sets 31147,30718 --inventory-only --format remaining` lists the remaining pieces. When the input is a local project, `--owned-sets` reads only inventories already saved there. Use `--owned` to replace the saved collection with a parts file before adding sets. A project JSON keeps group details, including any sets you have put aside.
+
 ## Compare a partial rebuild with a tight budget
 
 1. Look up **40899** with **Home delivery** and choose **Donors + loose**. Keep the full set selected. At 276 required pieces, **90%** means at least 249 exact matches unless you have explicitly allowed hidden color changes.

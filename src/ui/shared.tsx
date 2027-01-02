@@ -23,6 +23,7 @@ export type Editor =
       kind:
         | 'new'
         | 'collection'
+        | 'ownedSets'
         | 'prices'
         | 'guide'
         | 'export'

@@ -7,6 +7,12 @@
 3. Compare the three routes, then expand a seller's purchases. If a whole set is available, its delivered price becomes your starting **Spending limit**. Set a different amount or remove the limit to see the maximum possible coverage. Exclude sellers or turn on **New pieces only** under **Plan settings**.
 4. A partial price pays for the covered pieces only. **Export plan → Missing only** lists what you still need. **Sources** shows timestamps and delivery assumptions. Check the set edition, fee, stock and packed weight before buying. The planner never places an order.
 
+### Start with your own sets
+
+For a Rebrickable target, choose **Inventory → Add sets by number**. Paste the numbers of sets you can dismantle, then choose **Preview sets**. Adjust copies and check the new matches before adding them. The connected app looks up public inventories. A saved offline project can reuse bills already in that file.
+
+Uncheck any set you want to keep assembled. For an incomplete box, choose **To loose parts** and edit the counts. Avoid including the same pieces in an inventory file and a set. To compare with buying everything, turn off **Use my inventory** in **Plan settings**.
+
 ### Test a discounted donor
 
 Choose **Donors + loose** and open **Plan settings**. Enter a spending limit and select **90%** to look for an affordable partial rebuild. For a strict 499 Kč ceiling use 498.99 Kč. The goal counts pieces, so check the missing list for structural parts. Remove the limit and choose **100%** to see how much stock is available.

@@ -13,6 +13,57 @@ const run = (...args: string[]) =>
     encoding: 'utf8',
   })
 
+test('owned set numbers use saved bills offline, fail closed for absent sets and reset on replacement', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bo-set-import-'))
+  try {
+    const json = join(dir, 'saved.json')
+    const csv = join(dir, 'spare.csv')
+    const item = { part: '1', color: '11', qty: 2 }
+    const project = {
+      version: 1,
+      catalog: 'rebrickable',
+      currency: 'CZK',
+      name: 'Test',
+      target: [item],
+      owned: [],
+      settings: defaults(),
+      offers: [
+        {
+          id: 'box',
+          name: 'Box',
+          kind: 'set',
+          channel: 'Store',
+          seller: 'Shop',
+          items: [item],
+          setNumber: '123-1',
+          inventoryVersion: 3,
+          stock: 1,
+          shipping: 50,
+          price: 200,
+        },
+      ],
+    }
+    writeFileSync(json, JSON.stringify(project))
+    const added = run(json, '--owned-sets', '123,123-1', '--format', 'project')
+    assert.equal(added.status, 0, added.stderr)
+    const saved = JSON.parse(added.stdout)
+    assert.equal(saved.ownedSets[0].inventoryVersion, 3)
+    assert.deepEqual(saved.owned, [item])
+    const absent = run(json, '--owned-sets', '123,124')
+    assert.notEqual(absent.status, 0)
+    assert.match(absent.stderr, /124-1/)
+    assert.equal(absent.stdout, '')
+    writeFileSync(json, added.stdout)
+    writeFileSync(csv, 'part,color,qty\n2,0,1\n')
+    const replaced = run(json, '--owned', csv, '--format', 'project')
+    assert.equal(replaced.status, 0, replaced.stderr)
+    assert.deepEqual(JSON.parse(replaced.stdout).owned, [{ part: '2', color: '0', qty: 1 }])
+    assert.equal(JSON.parse(replaced.stdout).ownedSets, undefined)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test('CLI reports partial coverage, enforces the spending limit and rejects invalid goals', () => {
   const partial = run('examples/demo.json', '--coverage', '90')
   assert.equal(partial.status, 0, partial.stderr)

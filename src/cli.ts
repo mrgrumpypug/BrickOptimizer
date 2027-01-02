@@ -4,6 +4,7 @@ import { basename, extname } from 'node:path'
 import { parseArgs } from 'node:util'
 import init from 'highs'
 import { normalizeSet } from './core/lookup.ts'
+import { addOwnedSets, resolveSets } from './core/collection.ts'
 import { pack, withPartsMethod } from './core/workspace.ts'
 import { reader } from './live/remote.ts'
 import { search } from './live/search.ts'
@@ -52,6 +53,7 @@ const help = [
   '--catalog   custom, ldraw, bricklink or rebrickable for generic CSV input',
   '--currency  Two-decimal currency for a new project (default EUR)',
   '--owned     A matching parts list to use as the collection',
+  '--owned-sets  Comma-separated set numbers to add once each. Local files use saved bills only.',
   '--offers    A price list CSV to use instead of any saved offers',
   '--set-prices  Set quote CSV paired with one of the following sources',
   '--donor       A donor BOM named in the file column. Repeat for each file.',
@@ -90,6 +92,7 @@ async function run() {
       catalog: { type: 'string' },
       currency: { type: 'string' },
       owned: { type: 'string' },
+      'owned-sets': { type: 'string' },
       offers: { type: 'string' },
       donor: { type: 'string', multiple: true },
       'set-prices': { type: 'string' },
@@ -181,10 +184,32 @@ async function run() {
     const bill = await importBill(v.owned, await readFile(v.owned), project.catalog)
     if (bill.catalog !== project.catalog)
       throw new Error('The collection uses a different catalog.')
-    if (project.owned.length)
+    if (project.owned.length || project.ownedSets?.length)
       console.error('Using the supplied collection in place of saved or filled stock.')
     bill.notes.forEach((x) => console.error(x))
     project.owned = bill.rows.map(({ part, color, qty }) => ({ part, color, qty }))
+    delete project.ownedSets
+  }
+  if (v['owned-sets'] !== undefined) {
+    const controller = new AbortController()
+    try {
+      const groups = await resolveSets(
+        project,
+        v['owned-sets'],
+        v.set === undefined
+          ? undefined
+          : (q) =>
+              search(
+                { ...q, delivery: 'inventory' },
+                reader('dist/.brick-cache', controller.signal),
+                controller.signal,
+                (msg) => console.error(msg),
+              ),
+      )
+      project = addOwnedSets(project, groups)
+    } finally {
+      controller.abort()
+    }
   }
   if (v.offers)
     project.offers = parseOffers(

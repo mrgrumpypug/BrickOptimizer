@@ -1,5 +1,6 @@
 import { useState } from 'preact/hooks'
 import { CheckDeal } from './deals.tsx'
+import { AddSets, Collection } from './collection.tsx'
 import {
   ArrowLeft,
   Plus,
@@ -15,6 +16,7 @@ import {
   count,
   decimal,
   editBill,
+  groupedQuantities,
   itemKey,
   mergeRows,
   validateProject,
@@ -307,6 +309,7 @@ export function Inventory({ c, target }: { c: Controls; target: boolean }) {
   const { project: p, show, update } = c
   const where = target ? 'target' : 'owned'
   const all: Need[] = p[where]
+  const grouped = groupedQuantities(target ? [] : p.ownedSets || [])
   const [hiddenOnly, setHiddenOnly] = useState(false)
   const { query, setQuery, paging, results, reset } = usePaged(
     all.filter((x) => !hiddenOnly || x.hidden),
@@ -369,6 +372,7 @@ export function Inventory({ c, target }: { c: Controls; target: boolean }) {
               Export CSV
             </button>
           )}
+          {!target && <AddSets c={c} />}
           {!target && (
             <button onClick={() => show({ kind: 'collection' })}>
               <FileUp />
@@ -381,6 +385,7 @@ export function Inventory({ c, target }: { c: Controls; target: boolean }) {
           </button>
         </div>
       </div>
+      {!target && <Collection c={c} />}
       <div class="card data">
         <div class="data-bar">
           {target ? (
@@ -432,6 +437,9 @@ export function Inventory({ c, target }: { c: Controls; target: boolean }) {
                     </td>
                     <td class="num" data-label={target ? 'Required' : 'Available'}>
                       <strong>{x.qty}</strong>
+                      {grouped.has(itemKey(x)) && (
+                        <small class="set-source">{grouped.get(itemKey(x))} from sets</small>
+                      )}
                     </td>
                     {target && (
                       <td class="num" data-label="Hidden">
@@ -460,7 +468,7 @@ export function Inventory({ c, target }: { c: Controls; target: boolean }) {
                           <Pencil />
                         </button>
                         <button
-                          disabled={target && all.length === 1}
+                          disabled={(target && all.length === 1) || grouped.has(itemKey(x))}
                           class="icon subtle danger-text"
                           aria-label={'Remove ' + x.part + ' color ' + x.color}
                           onClick={() => remove(x)}
@@ -521,6 +529,8 @@ export function RowEditor({
   const { project: p, show, update } = c
   const rows: Need[] = p[where]
   const item = index === undefined ? undefined : rows[index]
+  const frozen =
+    where === 'owned' && item ? groupedQuantities(p.ownedSets || []).get(itemKey(item)) || 0 : 0
   const [part, id] = useState(item?.part || '')
   const [color, tint] = useState(item?.color || '')
   const [qty, quantity] = useState(String(item?.qty || 1))
@@ -563,14 +573,30 @@ export function RowEditor({
             ? ' Changing an ID or quantity detaches the 3D model. Editing only the hidden count keeps it.'
             : ''}
         </p>
+        {frozen > 0 && (
+          <p class="hint">
+            {frozen} from your sets. You can change the total down to that quantity. Convert a set
+            to loose parts to edit its pieces.
+          </p>
+        )}
         <div class="fields">
           <label>
             Part ID
-            <input required value={part} onInput={(e) => id(e.currentTarget.value)} />
+            <input
+              required
+              readOnly={frozen > 0}
+              value={part}
+              onInput={(e) => id(e.currentTarget.value)}
+            />
           </label>
           <label>
             Color {p.catalog !== 'custom' ? 'ID' : ''}
-            <input required value={color} onInput={(e) => tint(e.currentTarget.value)} />
+            <input
+              required
+              readOnly={frozen > 0}
+              value={color}
+              onInput={(e) => tint(e.currentTarget.value)}
+            />
           </label>
           <label>
             Quantity
@@ -578,7 +604,7 @@ export function RowEditor({
               required
               type="number"
               step={1}
-              min={1}
+              min={frozen || 1}
               value={qty}
               onInput={(e) => quantity(e.currentTarget.value)}
             />

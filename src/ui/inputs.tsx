@@ -211,7 +211,7 @@ export function ImportDialog({ kind, c, offer }: { kind: Entry; c: Controls; off
     parsed.input === (file || text) && parsed.sourceCatalog === catalog ? parsed : {}
   const original = draft.project
   const sameNamespace = draft.bill?.catalog === p.catalog && currency === p.currency
-  const hasSaved = !!(p.owned.length || p.offers.length)
+  const hasSaved = !!(p.owned.length || p.ownedSets?.length || p.offers.length)
   const canKeep = isNew && sameNamespace && hasSaved && !original && !draft.bill?.filled?.length
   const originalSeller = listing
     ? p.offers.find(
@@ -303,6 +303,7 @@ export function ImportDialog({ kind, c, offer }: { kind: Entry; c: Controls; off
             target: bill!.rows,
             model: bill!.model,
             owned: keep ? p.owned : bill!.filled || [],
+            ownedSets: keep ? p.ownedSets : undefined,
             offers: keep ? p.offers : [],
             settings: defaults(),
           })
@@ -311,7 +312,11 @@ export function ImportDialog({ kind, c, offer }: { kind: Entry; c: Controls; off
         if (!bill) throw new Error('Select or paste an inventory first.')
         const factor = numberField(multiple, 'copies', 1)
         const rows = stripped(bill.rows).map((row) => ({ ...row, qty: row.qty * factor }))
-        next = validateProject({ ...p, owned: [...(replace ? [] : p.owned), ...rows] })
+        next = validateProject({
+          ...p,
+          owned: [...(replace ? [] : p.owned), ...rows],
+          ownedSets: replace ? undefined : p.ownedSets,
+        })
         update(next, { message: 'Inventory updated.' })
       } else if (prices) {
         if (!draft.offers) throw new Error('Select or paste a list of offers.')
@@ -715,7 +720,8 @@ export function ImportDialog({ kind, c, offer }: { kind: Entry; c: Controls; off
             />
           </label>
         )}
-        {((prices && p.offers.length > 0) || (kind === 'collection' && p.owned.length > 0)) && (
+        {((prices && p.offers.length > 0) ||
+          (kind === 'collection' && (p.owned.length > 0 || !!p.ownedSets?.length))) && (
           <label class="inline-check">
             <input
               type="checkbox"
@@ -723,6 +729,7 @@ export function ImportDialog({ kind, c, offer }: { kind: Entry; c: Controls; off
               onChange={(e) => setReplace(e.currentTarget.checked)}
             />
             Replace existing {prices ? 'offers' : 'inventory'} instead of adding
+            {kind === 'collection' && p.ownedSets?.length ? ' (removes saved sets too)' : ''}
           </label>
         )}
         <ErrorLine error={error} />

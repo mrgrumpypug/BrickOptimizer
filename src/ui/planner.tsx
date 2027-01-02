@@ -30,6 +30,7 @@ import {
 } from 'lucide-preact'
 import { Budget, Routes, Sources } from './connected.tsx'
 import { CheckDeal } from './deals.tsx'
+import { AddSets } from './collection.tsx'
 import { looseTerms, providers } from '../core/lookup.ts'
 import { partsMethod, withPartsMethod } from '../core/workspace.ts'
 import { looseCSV } from '../formats/report.ts'
@@ -133,6 +134,7 @@ function SettingsPanel({ c }: { c: Controls }) {
           checked={s.useOwned}
           change={(v) => patch({ useOwned: v })}
         />
+        <AddSets c={c} link />
         {!s.inventoryOnly && (
           <>
             <Toggle

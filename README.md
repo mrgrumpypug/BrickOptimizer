@@ -11,6 +11,12 @@ Enter a set number and compare the delivered cost of a **complete set, donor set
 3. Switch between **Include original**, **Donors + loose** and **Loose only**. If the original is in stock, its delivered price sets the initial spending limit. Edit or remove that limit in **Plan settings**. A partial plan excludes every missing piece from its price.
 4. Open **Sources** to check the inventory version, stock dates and delivery assumptions. Choose **Save project** to keep an editable snapshot. **Appearance** follows the system by default, falls back to dark and lets you select Dark or Light.
 
+### Use sets you already own
+
+Open **Inventory → Add sets by number** on a Rebrickable build. Paste numbers such as `31147, 30718`, choose **Preview sets**, and enter how many complete copies you can dismantle. The preview counts only exact matches still needed after your available stock. **Add to inventory** keeps every piece from each set and recalculates the plan.
+
+Uncheck a set in **My sets** to keep it assembled. If a set is incomplete, choose **To loose parts** and edit its quantities before relying on the plan. **Save project** preserves the set groups and availability. CSV exports contain the available pieces only.
+
 ### Test a budget or a discount
 
 For **40899**, choose **Donors + loose**. Under **Plan settings**, enter **498.99** as the spending limit and choose **90%**. The target rounds up to 249 of 276 pieces for that inventory. Remove the limit to see the lowest loaded cost for the count, then inspect **Missing**. A missing joint can prevent assembly even when the percentage is high.
